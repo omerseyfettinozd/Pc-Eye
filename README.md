@@ -42,6 +42,12 @@ curl -sSL --fail https://github.com/microsoft/onnxruntime/releases/download/v1.3
 GPU (NVIDIA, isteğe bağlı): CUDA 13 + cuDNN 9 kütüphaneleri `~/.local/share/pc-eye/cuda/lib`'de ve
 ONNX Runtime'ın CUDA derlemesi varsa sinir ağı OCR'ı GPU'da çalışır (yoksa CPU). `PCEYE_OCR_GPU=0` kapatır.
 
+Model yalnız tek bir paylaşılan süreçte yaşar: daemon ve her `pc-eye mcp` (her MCP istemcisi kendi sürecini
+açar) tanımayı `$XDG_RUNTIME_DIR/pc-eye/ocr.sock` üzerinden `pc-eye ocr-server`'a gönderir. Sunucu MCP'nin
+ilk araç çağrısında arka planda açılır, `PCEYE_OCR_IDLE_SECS` (varsayılan 300) boşta kalınca kapanır; VRAM
+istemci sayısından bağımsızdır (ısınmış ~0,6 GB, tam ekran OCR sonrası ~0,8 GB, boşta 0). Sunucuya
+ulaşılamazsa istemci süreç içi CPU motoruna düşer. `PCEYE_OCR_SHARED=0` eski süreç içi motoru kullanır.
+
 ```bash
 curl -sSL --fail https://github.com/microsoft/onnxruntime/releases/download/v1.30.1/onnxruntime-linux-x64-gpu_cuda13-1.30.1.tgz | tar xz -C $O
 W=$(mktemp -d); pip download --no-deps --only-binary :all: -d $W nvidia-cuda-runtime nvidia-cublas nvidia-curand nvidia-cudnn-cu13 nvidia-cuda-nvrtc

@@ -7,6 +7,7 @@ pub mod logs_notify;
 pub mod media;
 pub mod ocr;
 pub mod ocr_neural;
+pub mod ocr_server;
 pub mod process_xray;
 pub mod snapshot;
 pub mod tess_ffi;

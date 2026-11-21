@@ -376,6 +376,10 @@ enum Commands {
         follow: bool,
     },
 
+    /// Paylaşılan sinir ağı OCR sunucusu (daemon/MCP ilk OCR'da başlatır, boşta kendini kapatır)
+    #[command(hide = true)]
+    OcrServer,
+
     /// OCR ölçümü (geliştirme): PPM dosyasında soğuk/sıcak/önbellekli süreler
     #[command(hide = true)]
     OcrBench {
@@ -456,7 +460,7 @@ fn run() -> Result<()> {
     let cli = Cli::parse();
     // MCP sunucusu Claude Code her açıldığında başlar: oturum ilk araç çağrısında açılır ki
     // kullanılmayan her oturum için boşta bir iç Hyprland çalışmasın.
-    if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. }) {
+    if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. } | Commands::OcrServer) {
         session::activate(!matches!(cli.command, Commands::Daemon | Commands::BrowserHost { .. }))?;
     }
 
@@ -803,6 +807,9 @@ fn run() -> Result<()> {
         }
         Commands::Mcp => {
             mcp::run_mcp_stdio_server()?;
+        }
+        Commands::OcrServer => {
+            eyes::ocr_server::run_server()?;
         }
         Commands::Browser {
             op, tab, r#ref, name, text, url, query, option, key, code, max, port, timeout_ms,

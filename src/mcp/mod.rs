@@ -104,6 +104,9 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            // Paylaşılan OCR sunucusu ilk araç çağrısında arka planda ısınır: hiç kullanılmayan
+            // oturumlar VRAM'e dokunmaz, kullananlarda ilk OCR soğuk açılışı (~4 sn) beklemez.
+            crate::eyes::ocr_neural::prewarm();
 
             match dispatch_tool_call_bounded(name, &args) {
                 Ok(content_items) => Some(json!({

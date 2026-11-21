@@ -924,7 +924,7 @@ level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theigh
 pub fn dump(ppm: &[u8]) -> Result<()> {
     let img = crate::eyes::vision::parse_ppm_p6(ppm)?;
     for w in crate::eyes::ocr_neural::recognize(&img)? {
-        println!("N {:>4},{:>4} {:>3.0} {}", w.left, w.top, w.conf, w.text);
+        println!("N {:>4},{:>4} {:>4}x{:<3} {:>5.1} {}", w.left, w.top, w.width, w.height, w.conf, w.text);
     }
     for w in parse_tesseract_tsv(&run_tesseract_tsv(ppm)?, 35.0) {
         println!("T {:>4},{:>4} {:>3.0} {}", w.left, w.top, w.conf, w.text);

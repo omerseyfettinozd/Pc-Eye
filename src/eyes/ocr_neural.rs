@@ -13,6 +13,9 @@ struct Engine {
     // Tanıma oturumları paralel çalışır: tek oturuma 8 iş parçacığı vermek küçük partilerde ölçeklenmiyordu.
     rec: Vec<Mutex<Session>>,
     dict: Vec<String>,
+    // GPU'da her çalıştırmadan sonra arena küçülür: tam ekran bir kare tepe belleği ~1,3 GB'a çıkarıyor,
+    // arena onu geri vermeden tutuyordu. CPU'da boş (davranış değişmez).
+    run_opts: ort::session::RunOptions,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +121,9 @@ fn build_session(env: &Environment, path: &Path, threads: usize, gpu: bool) -> R
                 // Tanıma girdisinin genişliği her çağrıda değişir: kapsamlı cuDNN algoritma araması her
                 // yeni şekilde yüzlerce ms harcar; sezgisel seçim yeter.
                 .with_conv_algorithm_search(ort::ep::cuda::ConvAlgorithmSearch::Heuristic)
+                // Varsayılan arena her büyümede ikinin kuvvetine yuvarlıyor; büyük ekran görüntüleri
+                // tek süreçte VRAM'i 1,3 GB'a kadar şişiriyordu. İstenen kadar büyüsün.
+                .with_arena_extend_strategy(ort::ep::ArenaExtendStrategy::SameAsRequested)
                 .build()
                 .error_on_failure()])
             .map_err(|e| anyhow!("{e}"))?;
@@ -128,9 +134,9 @@ fn build_session(env: &Environment, path: &Path, threads: usize, gpu: bool) -> R
         .map_err(|e| anyhow!("{e}"))
 }
 
-fn load_engine_inner() -> Result<Engine> {
+fn load_engine_inner(gpu_allowed: bool) -> Result<Engine> {
     // Önce GPU; CUDA kütüphaneleri ya da sağlayıcı yüklenemezse CPU derlemesine düşülür.
-    if let (Some(dir), Some(lib)) = (cuda_lib_dir(), gpu_ort_lib()) {
+    if let (true, Some(dir), Some(lib)) = (gpu_allowed, cuda_lib_dir(), gpu_ort_lib()) {
         if preload_cuda(&dir) {
             match load_engine_with(&lib, true) {
                 Ok(e) => return Ok(e),
@@ -182,42 +188,113 @@ fn load_engine_with(lib_path: &Path, gpu: bool) -> Result<Engine> {
         .map(|_| build_session(&env, &rec_path, rec_threads, gpu).map(Mutex::new))
         .collect::<Result<Vec<_>>>()?;
 
+    let mut run_opts = ort::session::RunOptions::new().map_err(|e| anyhow!("{e}"))?;
+    if gpu {
+        run_opts
+            .set("memory.enable_memory_arena_shrinkage", "gpu:0")
+            .map_err(|e| anyhow!("{e}"))?;
+    }
+
     Ok(Engine {
         _env: env,
         det,
         rec,
         dict,
+        run_opts,
     })
 }
 
 static LONG_LIVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Bu süreç paylaşılan OCR sunucusu mu (`pc-eye ocr-server`): motoru (GPU) yalnız o tutar.
+static SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Daemon ve MCP sunucusu çağırır. Motorun soğuk açılışı (~0,3–0,8 sn) tek seferlik CLI süreçlerinde her
 /// çağrıda ödenir ve tıklama zamanlamasını kaydırıyordu (ölçüm: açılır liste görevleri 9/9 → 3/9); bu
 /// süreçler tesseract'ta kalır. `PCEYE_OCR=neural` her süreçte açar, `PCEYE_OCR=tesseract` her yerde kapatır.
+///
+/// Motor bu süreçte yüklenmez: tanıma paylaşılan `pc-eye ocr-server`'a gider (ilk çağrıda açılır, boşta
+/// kendini kapatır). Önceden her MCP süreci açılışta kendi CUDA motorunu ısıtıyordu: süreç başına
+/// ~514 MB VRAM, 11 süreçte ~5,4 GB; ekran kartı dolunca yeni pencereler arabellek alamadı.
+/// `PCEYE_OCR_SHARED=0` eski davranışa (süreç içi motor) döner.
 pub fn set_long_lived() {
     LONG_LIVED.store(true, std::sync::atomic::Ordering::Relaxed);
-    // Motor (GPU'da CUDA bağlamı + cuDNN çekirdekleri ~4 sn, CPU'da ~1 sn) arka planda ısınır:
-    // ilk OCR çağrısı açılışı beklemesin. Isınma bitmeden gelen çağrı aynı ilklendirmeyi bekler.
-    if std::env::var("PCEYE_OCR").map_or(true, |v| v != "tesseract") && installed().is_some() {
+    if !shared_enabled() && neural_enabled() {
+        // Motor (GPU'da CUDA bağlamı + cuDNN çekirdekleri ~4 sn, CPU'da ~1 sn) arka planda ısınır:
+        // ilk OCR çağrısı açılışı beklemesin. Isınma bitmeden gelen çağrı aynı ilklendirmeyi bekler.
         std::thread::spawn(|| {
-            let _ = engine_cell();
-            // Algılama ağının ilk çalıştırması da çekirdek seçimi yapar: boş bir kareyle tetiklenir.
-            let _ = recognize(&image::RgbImage::from_pixel(640, 360, image::Rgb([255, 255, 255])));
+            let _ = warm_up();
         });
     }
 }
 
+/// Paylaşılan sunucuyu (gerekirse) arka planda açar; çağıranı bekletmez. Sık çağrılabilir.
+pub fn prewarm() {
+    if shared_enabled() && neural_enabled() {
+        crate::eyes::ocr_server::prewarm();
+    }
+}
+
+/// Sunucu süreci: motoru (GPU'ya izin vererek) yükler ve ilk çalıştırmanın çekirdek seçimini yapar.
+pub fn mark_server() {
+    SERVER.store(true, std::sync::atomic::Ordering::Relaxed);
+    LONG_LIVED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Motoru yükleyip boş bir kareyle ısıtır; motor açılamadıysa `false`.
+pub fn warm_up() -> bool {
+    let Some(lock) = engine_cell() else {
+        return false;
+    };
+    // Boş karede kutu çıkmadığından tanıma ağı ısınmada hiç çalışmıyordu; ilk gerçek çağrı onun
+    // ilk çalıştırmasını (GPU'da ~1,6 sn) ödüyordu. Her tanıma oturumu kukla bir satırla bir kez çalışır.
+    if let Ok(eng) = lock.lock() {
+        for sess in &eng.rec {
+            if let (Ok(mut sess), Ok(t)) = (sess.lock(), Tensor::from_array(Array4::<f32>::zeros((1, 3, 48, 320)))) {
+                let _ = sess.run_with_options(ort::inputs![t], &eng.run_opts);
+            }
+        }
+    }
+    // Algılama ağı her yeni girdi şeklinde çekirdek seçimi yapar (GPU'da ~2 sn): küçük kareye ek olarak
+    // paylaşılan sunucu yaygın tam ekran şekillerini (16:10, 16:9) de önceden ısıtır; ilk gerçek çağrı
+    // beklemesin. Süreç içi motor eskisi gibi yalnız küçük kareyle ısınır.
+    let mut sizes = vec![(640, 360)];
+    if SERVER.load(std::sync::atomic::Ordering::Relaxed) {
+        sizes.extend([(2560, 1600), (1920, 1080)]);
+    }
+    for (w, h) in sizes {
+        let _ = recognize_local(&image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255])));
+    }
+    true
+}
+
+/// Tanıma paylaşılan sunucuya mı gidecek: sunucunun kendisi değilse ve kapatılmadıysa.
+fn shared_enabled() -> bool {
+    !SERVER.load(std::sync::atomic::Ordering::Relaxed)
+        && std::env::var("PCEYE_OCR_SHARED").map_or(true, |v| v != "0")
+}
+
+fn neural_enabled() -> bool {
+    let on = match std::env::var("PCEYE_OCR").ok().as_deref() {
+        Some("tesseract") => false,
+        Some("neural") => true,
+        _ => LONG_LIVED.load(std::sync::atomic::Ordering::Relaxed),
+    };
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    on && *INSTALLED.get_or_init(|| installed().is_some())
+}
+
+/// Süreç içi motor. Paylaşılan sunucu kullanılırken istemcide yalnız sunucuya ulaşılamazsa açılır ve
+/// o zaman da CPU'da kalır: istemci süreçleri ekran kartı belleğine hiç dokunmaz.
 fn engine_cell() -> Option<&'static Mutex<Engine>> {
-    match std::env::var("PCEYE_OCR").ok().as_deref() {
-        Some("tesseract") => return None,
-        Some("neural") => {}
-        _ if !LONG_LIVED.load(std::sync::atomic::Ordering::Relaxed) => return None,
-        _ => {}
+    if !neural_enabled() {
+        return None;
     }
     static CELL: OnceLock<Option<Mutex<Engine>>> = OnceLock::new();
-    CELL.get_or_init(|| load_engine_inner().ok().map(Mutex::new))
-        .as_ref()
+    CELL.get_or_init(|| {
+        let gpu_allowed = !shared_enabled();
+        load_engine_inner(gpu_allowed).ok().map(Mutex::new)
+    })
+    .as_ref()
 }
 
 /// Kütüphane ve modeller kurulu mu (yüklemeden; `doctor` için).
@@ -226,12 +303,20 @@ pub fn installed() -> Option<serde_json::Value> {
     let dir = resolve_models_dir()?;
     let files = ["pp-ocrv5_mobile_det.onnx", "latin_pp-ocrv5_mobile_rec.onnx", "ppocrv5_latin_dict.txt"];
     files.iter().all(|f| dir.join(f).is_file()).then(|| {
-        serde_json::json!({ "onnxruntime": lib, "models": dir, "used_by": "daemon + MCP (PCEYE_OCR=neural|tesseract)" })
+        serde_json::json!({
+            "onnxruntime": lib,
+            "models": dir,
+            "used_by": "paylaşılan ocr-server (daemon + MCP; PCEYE_OCR=neural|tesseract, PCEYE_OCR_SHARED=0 süreç içi)",
+        })
     })
 }
 
 pub fn available() -> bool {
-    engine_cell().is_some()
+    if shared_enabled() {
+        neural_enabled()
+    } else {
+        engine_cell().is_some()
+    }
 }
 
 fn det_input_size(src_w: u32, src_h: u32) -> (u32, u32) {
@@ -520,6 +605,7 @@ fn rec_batch(
     chunk: &[(DetBox, usize)],
     sess: &Mutex<Session>,
     dict: &[String],
+    run_opts: &ort::session::RunOptions,
     tr: bool,
 ) -> Result<Vec<OcrWord>> {
     let batch_n = chunk.len();
@@ -531,7 +617,7 @@ fn rec_batch(
     let tb = std::time::Instant::now();
     let rec_tensor = Tensor::from_array(rec_arr).map_err(|e| anyhow!("{e}"))?;
     let mut sess = sess.lock().map_err(|_| anyhow!("tanıma oturumu kilidi bozuldu"))?;
-    let rec_out = sess.run(ort::inputs![rec_tensor]).map_err(|e| anyhow!("{e}"))?;
+    let rec_out = sess.run_with_options(ort::inputs![rec_tensor], run_opts).map_err(|e| anyhow!("{e}"))?;
     let (rec_shape, rec_data) = rec_out[0].try_extract_tensor::<f32>().map_err(|e| anyhow!("{e}"))?;
     let rec_dims: &[i64] = rec_shape;
     if tr {
@@ -573,7 +659,22 @@ fn rec_batch(
 }
 const REC_BATCH_WIDTH_BUDGET: usize = 6400;
 
+/// Paylaşılan sunucuda tanır; sunucuya ulaşılamazsa süreç içi (CPU) motora düşer.
 pub fn recognize(img: &image::RgbImage) -> Result<Vec<OcrWord>> {
+    if shared_enabled() && neural_enabled() {
+        match crate::eyes::ocr_server::recognize_remote(img) {
+            Ok(words) => return Ok(words),
+            Err(e) => {
+                if std::env::var_os("PCEYE_OCR_TRACE").is_some() {
+                    eprintln!("[ocr] paylaşılan sunucu yok, süreç içi CPU: {e}");
+                }
+            }
+        }
+    }
+    recognize_local(img)
+}
+
+pub(crate) fn recognize_local(img: &image::RgbImage) -> Result<Vec<OcrWord>> {
     let (src_w, src_h) = img.dimensions();
     if src_w == 0 || src_h == 0 {
         return Ok(Vec::new());
@@ -598,7 +699,7 @@ pub fn recognize(img: &image::RgbImage) -> Result<Vec<OcrWord>> {
     let det_tensor = Tensor::from_array(det_arr).map_err(|e| anyhow!("{e}"))?;
     let det_out = eng
         .det
-        .run(ort::inputs![det_tensor])
+        .run_with_options(ort::inputs![det_tensor], &eng.run_opts)
         .map_err(|e| anyhow!("{e}"))?;
     let (det_shape, det_data) = det_out[0]
         .try_extract_tensor::<f32>()
@@ -665,13 +766,14 @@ pub fn recognize(img: &image::RgbImage) -> Result<Vec<OcrWord>> {
     let collected: Mutex<Vec<OcrWord>> = Mutex::new(Vec::new());
     let first_err: Mutex<Option<anyhow::Error>> = Mutex::new(None);
     let dict = &eng.dict;
+    let run_opts = &eng.run_opts;
     std::thread::scope(|sc| {
         for sess in eng.rec.iter() {
             let (next, collected, first_err, batches) = (&next, &collected, &first_err, &batches);
             sc.spawn(move || loop {
                 let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(chunk) = batches.get(k) else { break };
-                match rec_batch(img, chunk, sess, dict, tr) {
+                match rec_batch(img, chunk, sess, dict, run_opts, tr) {
                     Ok(mut ws) => collected.lock().unwrap_or_else(|e| e.into_inner()).append(&mut ws),
                     Err(e) => {
                         first_err.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);

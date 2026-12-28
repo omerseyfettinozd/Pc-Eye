@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pc-Eye</title>
+<style>
+:root{
+  color-scheme:dark;
+  --zemin:#111214; --ada:#18191c; --tuval:#141518; --yuksek:#202125;
+  --cizgi:rgba(255,255,255,.07); --kenar:rgba(255,255,255,.16);
+  --metin:#e6e7ea; --metin2:#a0a3ab; --metin3:#8b8f98;
+  --vurgu:#7aa7f7; --uyari:#e2bc78; --hata:#f29a90; --dur:#b8433a; --dur-ustu:#fff; --iyi:#6fbf8e;
+}
+@media (prefers-color-scheme:light){:root{
+  color-scheme:light;
+  --zemin:#f6f6f4; --ada:#fff; --tuval:#ececea; --yuksek:#f1f1ef;
+  --cizgi:#e4e4e0; --kenar:#86888e;
+  --metin:#1c1d1f; --metin2:#5c5f66; --metin3:#656870;
+  --vurgu:#2563c9; --uyari:#855d0c; --hata:#a8342a; --dur:#b13a31; --iyi:#2c7a4b;
+}}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--zemin);color:var(--metin);font:13px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:17px;font-weight:600;letter-spacing:-.01em}
+h2{font-size:13px;font-weight:600;margin-bottom:8px}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;flex-wrap:wrap}
+#genel{color:var(--metin2);flex:1;min-width:160px}
+#genel.durdu{color:var(--uyari)}
+button{font:inherit;font-weight:500;min-height:32px;padding:0 14px;border-radius:6px;border:1px solid var(--kenar);background:var(--yuksek);color:var(--metin);cursor:pointer;transition:transform .1s ease-out}
+button:hover{border-color:var(--metin2)}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.5;cursor:default;transform:none}
+:focus-visible{outline:2px solid var(--vurgu);outline-offset:2px}
+#hepsi{background:var(--dur);border-color:var(--dur);color:var(--dur-ustu);font-weight:600;min-height:36px;padding:0 20px}
+#hepsi.devam{background:var(--yuksek);color:var(--metin);border-color:var(--vurgu)}
+main{display:grid;grid-template-columns:220px minmax(0,1fr) 340px;gap:6px;padding:0 6px 6px;height:calc(100vh - 58px)}
+section,nav{background:var(--ada);border-radius:10px;padding:12px;min-width:0;min-height:0;overflow:auto}
+ul{list-style:none}
+#oturumlar button{width:100%;text-align:left;display:block;padding:6px 10px;margin-bottom:4px;background:transparent;border-color:transparent}
+#oturumlar button:hover{background:var(--yuksek)}
+#oturumlar button[aria-current=true]{background:var(--yuksek);border-color:var(--kenar)}
+.ad{display:block;font-weight:500;overflow-wrap:anywhere}
+.durum{display:block;font-size:12px;color:var(--metin3)}
+.durum::before{content:"●";margin-right:6px;color:var(--iyi)}
+.durum.duraklatildi::before{content:"❚❚";color:var(--uyari);font-size:9px}
+.durum.duraklatildi{color:var(--uyari)}
+.durum.kapali::before{content:"○";color:var(--metin3)}
+#gorunum{display:flex;flex-direction:column;gap:8px}
+.arac{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.arac h2{margin:0;flex:1;font-size:14px;overflow-wrap:anywhere}
+#ipucu{color:var(--metin2)}
+#ipucu.hata{color:var(--hata)}
+#tuval{flex:1;min-height:200px;background:var(--tuval);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:6px;border:2px solid transparent;overflow:hidden}
+#tuval.devralindi{border-color:var(--vurgu)}
+#tuval img{display:block;max-width:100%;max-height:100%;user-select:none;-webkit-user-drag:none}
+#tuval.devralindi img{cursor:crosshair;touch-action:none}
+#bos{color:var(--metin2);text-align:center;padding:24px}
+aside{display:grid;grid-template-rows:minmax(80px,max-content) minmax(0,1fr);gap:6px;min-height:0}
+#pencereler li{padding:4px 0;overflow-wrap:anywhere}
+#pencereler small{display:block;color:var(--metin3);font-size:12px}
+#gunluk li{padding:6px 0;border-top:1px solid var(--cizgi);overflow-wrap:anywhere}
+.satir{display:flex;gap:8px;align-items:baseline}
+.satir b{font-weight:500;flex:1}
+.satir span{color:var(--metin3);font-size:12px}
+.arg{color:var(--metin2);font-size:12px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hatali{color:var(--hata);font-size:12px}
+.yok{color:var(--metin3)}
+@media (max-width:900px){
+  main{display:flex;flex-direction:column;height:auto}
+  nav,section{overflow:visible}
+  #oturumlar{display:flex;gap:4px;overflow-x:auto}
+  #oturumlar button{min-width:130px}
+  #tuval{flex:none;aspect-ratio:16/9;min-height:0}
+  #gunluk{max-height:50vh;overflow:auto}
+  aside{display:flex;flex-direction:column}
+}
+@media (pointer:coarse){button{min-height:44px}}
+@media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pc-Eye</h1>
+  <p id="genel" role="status">Bağlanılıyor</p>
+  <button id="hepsi" type="button">Her şeyi durdur</button>
+</header>
+<main>
+  <nav aria-label="Oturumlar"><h2>Oturumlar</h2><ul id="oturumlar"></ul></nav>
+  <section id="gorunum">
+    <div class="arac">
+      <h2 id="baslik">Oturum seçilmedi</h2>
+      <button id="duraklat" type="button" hidden>Duraklat</button>
+      <button id="devral" type="button" hidden>Devral</button>
+    </div>
+    <p id="ipucu" role="status"></p>
+    <div id="tuval" tabindex="0" aria-label="Oturum ekranı">
+      <p id="bos">İzlemek için soldan bir oturum seç.</p>
+      <img id="kare" alt="Seçili oturumun canlı görüntüsü" draggable="false" hidden>
+    </div>
+  </section>
+  <aside>
+    <section><h2>Pencereler</h2><ul id="pencereler"></ul></section>
+    <section><h2>Son eylemler</h2><ul id="gunluk" aria-label="Son eylemler, en yeni üstte"></ul></section>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const DESKTOP = "";
+// Belirteç yalnız adresin # parçasından gelir; alınınca adres çubuğundan silinir.
+const fromHash = new URLSearchParams(location.hash.slice(1)).get("t");
+if (fromHash) { sessionStorage.setItem("t", fromHash); history.replaceState(null, "", location.pathname); }
+let token = sessionStorage.getItem("t") || "";
+let state = { stopped_all: false, sessions: [] };
+let selected = null, taken = false, epoch = 0, lastView = "", queue = Promise.resolve();
+
+async function api(path, body) {
+  const headers = { "X-PcEye-Token": token };
+  if (body) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store" });
+  if (!r.ok) {
+    let why = "istek reddedildi";
+    try { why = (await r.json()).error || why; } catch (_) {}
+    throw Object.assign(new Error(why), { status: r.status });
+  }
+  return r;
+}
+const query = () => selected === DESKTOP ? "" : "?s=" + encodeURIComponent(selected);
+const current = () => state.sessions.find(s => s.name === selected);
+
+function note(text, bad) { $("ipucu").textContent = text; $("ipucu").classList.toggle("hata", !!bad); }
+
+function hint() {
+  const s = current();
+  if (taken) return "Denetim sende. Ekrana tıkla ve yaz; odağı bırakmak için Ctrl+Esc.";
+  if (selected === null) return "";
+  if (selected === DESKTOP) return "Masaüstün yalnız izlenir. Ajanı durdurmak için “Her şeyi durdur”.";
+  if (!s || !s.alive) return "Oturum kapalı.";
+  if (!s.wm) return "Bu oturum Hyprland arka ucunda: görüntü ve devralma yok.";
+  return s.paused ? "Ajan duraklatıldı. Devralabilir ya da devam ettirebilirsin." : "Devralmak için önce duraklat.";
+}
+
+// Liste yerinde güncellenir: klavye odağı kaybolmasın.
+function renderList() {
+  const list = $("oturumlar");
+  const rows = [{ name: DESKTOP, label: "Masaüstün", alive: true, paused: state.stopped_all }]
+    .concat(state.sessions.map(s => ({ ...s, label: s.name })));
+  const keep = new Set(rows.map(r => r.name));
+  for (const li of [...list.children]) if (!keep.has(li.dataset.name)) li.remove();
+  rows.forEach((row, i) => {
+    let li = [...list.children].find(x => x.dataset.name === row.name);
+    if (!li) {
+      li = document.createElement("li"); li.dataset.name = row.name;
+      const b = document.createElement("button"); b.type = "button";
+      b.append(document.createElement("span"), document.createElement("span"));
+      b.firstChild.className = "ad";
+      b.onclick = () => select(row.name);
+      li.append(b);
+    }
+    if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
+    const b = li.firstChild;
+    b.setAttribute("aria-current", String(selected === row.name));
+    b.firstChild.textContent = row.label;
+    const kind = !row.alive ? "kapali" : row.paused ? "duraklatildi" : "";
+    b.lastChild.className = "durum " + kind;
+    b.lastChild.textContent = !row.alive ? "Kapalı" : row.paused ? "Duraklatıldı" : "Çalışıyor";
+  });
+}
+
+function render() {
+  renderList();
+  const s = current();
+  $("genel").textContent = state.stopped_all ? "Bütün ajanlar durduruldu" : "Ajanlar çalışabilir";
+  $("genel").classList.toggle("durdu", state.stopped_all);
+  $("hepsi").textContent = state.stopped_all ? "Genel durdurmayı kaldır" : "Her şeyi durdur";
+  $("hepsi").classList.toggle("devam", state.stopped_all);
+  $("baslik").textContent = selected === null ? "Oturum seçilmedi" : selected === DESKTOP ? "Masaüstün" : selected;
+  if (taken && !(s && s.alive && s.paused)) taken = false;
+  $("duraklat").hidden = !s;
+  $("devral").hidden = !(s && s.wm && s.alive);
+  if (s) {
+    $("duraklat").textContent = s.paused ? "Devam ettir" : "Duraklat";
+    // Genel durdurma varken oturum tek başına devam edemez.
+    $("duraklat").disabled = state.stopped_all;
+    $("duraklat").title = state.stopped_all ? "Önce genel durdurmayı kaldır" : "";
+    $("devral").textContent = taken ? "Ajana geri ver" : "Devral";
+    $("devral").disabled = !s.paused;
+    $("devral").title = s.paused ? "" : "Önce oturumu duraklat";
+  }
+  $("tuval").classList.toggle("devralindi", taken);
+  if (!$("ipucu").classList.contains("hata")) note(hint());
+}
+
+function select(name) {
+  if (selected === name) return;
+  selected = name; taken = false; epoch++; lastView = "";
+  dropFrame("Görüntü bekleniyor");
+  $("pencereler").replaceChildren(); $("gunluk").replaceChildren();
+  note(""); render(); refreshView();
+}
+
+function dropFrame(text) {
+  const img = $("kare");
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.removeAttribute("src"); img.hidden = true;
+  $("bos").textContent = text; $("bos").hidden = false;
+}
+
+async function act(path, body) {
+  try { state = await (await api(path, body)).json(); note(""); }
+  catch (e) { note("İşlem yapılamadı: " + e.message, true); }
+  render();
+}
+$("hepsi").onclick = () => { taken = false; act(state.stopped_all ? "/api/v1/resume" : "/api/v1/stop", { all: true }); };
+$("duraklat").onclick = () => {
+  const s = current(); if (!s) return;
+  taken = false; act(s.paused ? "/api/v1/resume" : "/api/v1/stop", { session: s.name });
+};
+$("devral").onclick = async () => {
+  const s = current(); if (!s) return;
+  if (!taken) { taken = true; note(""); render(); $("tuval").focus(); return; }
+  taken = false;
+  await queue;
+  await act("/api/v1/resume", { session: s.name });
+  if (state.stopped_all) note("Genel durdurma açık: ajan hâlâ duruyor.");
+};
+
+// Girdiler sırayla gider: harfler yer değiştirmesin.
+function send(data) {
+  const session = selected;
+  queue = queue.then(() => api("/api/v1/input", { session, ...data }))
+    .then(() => note(hint()), e => note("Girdi gönderilemedi: " + e.message, true));
+}
+function place(ev) {
+  const r = $("kare").getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top, w: r.width, h: r.height };
+}
+function press(ev, button) {
+  if (!taken) return;
+  ev.preventDefault(); $("tuval").focus();
+  send({ kind: "click", button, ...place(ev) });
+}
+$("kare").addEventListener("click", ev => press(ev, "left"));
+$("kare").addEventListener("contextmenu", ev => press(ev, "right"));
+$("kare").addEventListener("auxclick", ev => { if (ev.button === 1) press(ev, "middle"); });
+let lastScroll = 0;
+$("kare").addEventListener("wheel", ev => {
+  if (!taken) return;
+  ev.preventDefault();
+  if (ev.timeStamp - lastScroll < 40) return;
+  lastScroll = ev.timeStamp;
+  send({ kind: "scroll", dx: Math.sign(ev.deltaX), dy: Math.sign(ev.deltaY), ...place(ev) });
+}, { passive: false });
+
+const NAMES = { Enter: "Return", Backspace: "BackSpace", Escape: "Escape", Tab: "Tab", Delete: "Delete",
+  ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End",
+  PageUp: "Prior", PageDown: "Next", Insert: "Insert" };
+$("tuval").addEventListener("keydown", ev => {
+  if (!taken || ev.isComposing) return;
+  if (ev.ctrlKey && ev.key === "Escape") { $("tuval").blur(); return; }
+  const altGr = ev.getModifierState("AltGraph");
+  const combo = !altGr && (ev.ctrlKey || ev.altKey || ev.metaKey);
+  const printable = [...ev.key].length === 1;
+  // Ctrl+V yapıştırma olayıyla metin olarak gider.
+  if (combo && ev.key.toLowerCase() === "v") return;
+  if (printable && !combo) { ev.preventDefault(); send({ kind: "type", text: ev.key }); return; }
+  let key = NAMES[ev.key] || (/^F([1-9]|1[0-2])$/.test(ev.key) ? ev.key : null);
+  if (!key && printable && /^[a-z0-9]$/i.test(ev.key)) key = ev.key.toLowerCase();
+  if (!key && ev.key === " ") key = "space";
+  if (!key) return;
+  ev.preventDefault();
+  const mods = [ev.ctrlKey && "ctrl", ev.altKey && "alt", ev.shiftKey && "shift", ev.metaKey && "super"].filter(Boolean);
+  send({ kind: "key", keys: mods.concat(key).join("+") });
+});
+document.addEventListener("paste", ev => {
+  if (!taken || document.activeElement !== $("tuval")) return;
+  ev.preventDefault();
+  const text = ev.clipboardData.getData("text/plain");
+  if (text) send({ kind: "type", text });
+});
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+// Başlıklar ve günlük güvenilmeyen metindir: yalnız textContent.
+async function refreshView() {
+  if (selected === null) return;
+  const mine = epoch;
+  try {
+    const text = await (await api("/api/v1/view" + query())).text();
+    if (mine !== epoch || text === lastView) return;
+    lastView = text;
+    const v = JSON.parse(text);
+    const wins = v.windows.map(w => {
+      const li = el("li", "", String(w.title || "Adsız pencere"));
+      li.append(el("small", "", String(w.app || "")));
+      return li;
+    });
+    $("pencereler").replaceChildren(...(wins.length ? wins : [el("li", "yok", "Açık pencere yok.")]));
+    const rows = v.actions.slice().reverse().map(a => {
+      const li = el("li"), head = el("div", "satir");
+      head.append(el("b", "", String(a.tool || "?").replace(/^pc_eye_/, "")),
+        el("span", a.ok ? "" : "hatali", a.ok ? "Oldu" : "Olmadı"),
+        el("span", "", new Date(a.ts).toLocaleTimeString("tr-TR")));
+      li.append(head, el("div", "arg", JSON.stringify(a.args)));
+      if (a.error) li.append(el("div", "hatali", String(a.error)));
+      return li;
+    });
+    $("gunluk").replaceChildren(...(rows.length ? rows : [el("li", "yok", "Henüz kayıtlı eylem yok.")]));
+  } catch (_) {}
+}
+
+async function refreshFrame() {
+  const s = current(), mine = epoch;
+  if (selected === null) return;
+  if (selected !== DESKTOP && !(s && s.alive && s.wm)) { dropFrame("Bu oturumdan görüntü alınamıyor."); return; }
+  try {
+    const blob = await (await api("/api/v1/frame" + query())).blob();
+    if (mine !== epoch) return;
+    const img = $("kare"), old = img.src;
+    const url = URL.createObjectURL(blob);
+    const probe = new Image(); probe.src = url;
+    await probe.decode();
+    if (mine !== epoch) { URL.revokeObjectURL(url); return; }
+    img.src = url; img.hidden = false; $("bos").hidden = true;
+    if (old) URL.revokeObjectURL(old);
+  } catch (e) { if (mine === epoch) dropFrame("Görüntü alınamadı: " + e.message); }
+}
+
+let first = true;
+async function refreshState() {
+  try {
+    state = await (await api("/api/v1/sessions")).json();
+    if (selected !== null && selected !== DESKTOP && !current()) { selected = null; epoch++; dropFrame("Oturum kapandı."); }
+    render();
+    // Masaüstü kendiliğinden açılmaz: ekranın ancak sen seçince gösterilir.
+    if (first) { first = false; const s = state.sessions.find(x => x.alive); if (s) select(s.name); }
+  } catch (e) {
+    $("genel").textContent = e.status === 401 || e.status === 403
+      ? "Erişim yok: uçbirimde yazan adresi bu sekmede yeniden aç."
+      : "Panele ulaşılamıyor: pc-eye serve çalışıyor mu?";
+    dropFrame("Bağlantı yok.");
+  }
+}
+
+// Yalnız sekme görünürken yenilenir; önceki istek bitmeden yenisi başlamaz.
+function loop(fn, ms) {
+  (async function tick() {
+    if (!document.hidden) await fn();
+    setTimeout(tick, ms);
+  })();
+}
+addEventListener("hashchange", () => location.reload());
+loop(refreshState, 1000);
+loop(refreshView, 1000);
+loop(refreshFrame, 450);
+</script>
+</body>
+</html>

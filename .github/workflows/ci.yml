@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pc-eye:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked
+      - name: Unit tests
+        run: cargo test --locked --bins
+      # The other integration tests need a running Hyprland desktop and are run locally.
+      - name: Integration test (no desktop needed)
+        run: cargo test --locked --test integration_tests test_mcp_initialize_and_tools_list -- --exact
+      - name: Clippy (non-blocking)
+        continue-on-error: true
+        run: cargo clippy --locked --all-targets
+
+  wm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: wm
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgbm-dev libdrm-dev
+      - name: Check
+        working-directory: wm
+        run: cargo check --locked
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Extension syntax
+        run: for f in extension/*.js; do node --check "$f"; done
+      - name: Eval scripts syntax
+        run: python3 -m py_compile evals/*.py

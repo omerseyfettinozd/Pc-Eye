@@ -1,0 +1,71 @@
+# Maintainer: Ömer Seyfettin <https://github.com/omerseyfettinozd>
+pkgname=pc-eye-git
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Desktop observation and control for AI agents on Linux (MCP server and isolated compositor)"
+arch=('x86_64')
+url="https://github.com/omerseyfettinozd/Pc-Eye"
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'systemd' 'dbus' 'at-spi2-core' 'libxkbcommon' 'libdrm' 'mesa' 'libglvnd')
+makedepends=('cargo' 'git')
+optdepends=(
+  'hyprland: control your own desktop'
+  'grim: screenshots on your own desktop'
+  'tesseract: OCR'
+  'tesseract-data-eng: English OCR data'
+  'tesseract-data-tur: Turkish OCR data'
+  'wl-clipboard: clipboard'
+  'cliphist: clipboard history'
+  'xorg-xwayland: X11 applications in the isolated session'
+  'pipewire: audio streams and recording'
+  'wireplumber: volume control'
+  'libpulse: silent audio output for the isolated session'
+  'firefox: browser bridge'
+  'kitty: read terminal screen text'
+  'dunst: notification history'
+  'xdg-user-dirs: watched Downloads and Desktop folders'
+)
+provides=('pc-eye')
+conflicts=('pc-eye')
+source=("pc-eye::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd pc-eye
+  local tagged
+  if tagged=$(git describe --long --tags --match 'v*' 2>/dev/null); then
+    printf '%s' "$tagged" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
+    printf '0.3.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  fi
+}
+
+prepare() {
+  cd pc-eye
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')" --manifest-path wm/Cargo.toml
+}
+
+build() {
+  cd pc-eye
+  export RUSTUP_TOOLCHAIN=stable
+  CARGO_TARGET_DIR=target cargo build --frozen --release
+  CARGO_TARGET_DIR=wm/target cargo build --frozen --release --manifest-path wm/Cargo.toml
+}
+
+check() {
+  cd pc-eye
+  export RUSTUP_TOOLCHAIN=stable
+  # Integration tests need a running desktop.
+  CARGO_TARGET_DIR=target cargo test --frozen --bins
+}
+
+package() {
+  cd pc-eye
+  install -Dm755 target/release/pc-eye "$pkgdir/usr/bin/pc-eye"
+  install -Dm755 wm/target/release/pc-eye-wm "$pkgdir/usr/bin/pc-eye-wm"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 -t "$pkgdir/usr/share/doc/pc-eye" README.md README.tr.md SECURITY.md SKILL.md
+  install -Dm644 -t "$pkgdir/usr/share/doc/pc-eye/agents" agents/*.md
+}

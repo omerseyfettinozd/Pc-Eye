@@ -1,149 +1,93 @@
-# PC-Eye (`v0.3.0` — Full White-Box OS Observability & Deterministic Director Engine)
+# Pc-Eye
 
-**PC-Eye V3**, yapay zeka modellerinin (LLM / VLM ajanlarının) Linux (`Wayland` / `Hyprland`) işletim sistemini **kör ekran görüntüsü tahminleriyle (Black-Box)** değil, işletim sisteminin tüm iç katmanlarını **Tam Beyaz Kutu (Full White-Box)** olarak anlık izleyerek ve deterministik biçimde yöneterek kullanması için geliştirilmiş **saf Rust (`pure-Rust`)** tek-binary çekirdektir.
+[Türkçe](README.tr.md)
 
----
+Pc-Eye is a Rust tool and MCP server that lets AI agents see and operate a Linux desktop through
+accessibility trees, with OCR and screenshots as fallbacks. It can work on your own Hyprland desktop or in an
+isolated headless session with its own compositor (`pc-eye-wm`), so your cursor and focus stay where they are.
 
-## 5 Göz (5-Eyes Observability) + 1 Yönetmen (Deterministic Director)
+## What is different
 
-| Katman | Modül | V3.0 Yetenekleri |
-| :--- | :--- | :--- |
-| **Göz 1: Kompozitör & Uzay** | [`src/eyes/compositor.rs`](src/eyes/compositor.rs) | Doğrudan Hyprland UNIX soketi (`.socket.sock` & `.socket2.sock`, `<0.5ms`), monitör/workspace/pencere topolojisi, `layer-shell` (`waybar`, `rofi`, `dunst`), `AuthGuard` (`polkit`/`gpg` kilit tespiti), `ProtectedWindow` koruması, Hyprland kısayol (`binds`) keşfi |
-| **Göz 2a: Semantik UI, Bellek-İçi OCR & Terminal Ekranı** | [`src/eyes/ui_atspi.rs`](src/eyes/ui_atspi.rs), [`src/eyes/ocr.rs`](src/eyes/ocr.rs) | Otomatik `org.a11y.Status.IsEnabled=true` aktivasyonu, `AT-SPI2` erişilebilirlik ağacı, **Pencere-İçi -> Global Koordinat Çözücü**, **64-bit State Bitmask & Value okuyucu**, D-Bus `Action.DoAction(0)` & `EditableText.SetTextContents`, **Sıfır-Disk Bellek-İçi OCR (`grim PPM -> tesseract eng+tur TSV` ifade gruplayıcı: Electron/oyun/Canvas pencerelerindeki tüm metinleri koordinatlarıyla çıkarır)**, ve **Terminal PTY + Görünür Ekran Satırları (`visible_lines`)** |
-| **Göz 2b: Diferansiyel Vizyon & SoM** | [`src/eyes/vision.rs`](src/eyes/vision.rs) | Sıfır-disk (`grim -t ppm -` pipe) görüntü işleme, 64-bit `dHash`, kareler arası `pixel_diff_pct` değişim yüzdesi, bölgesel `zoom`, **Set-of-Marks (`--marks`)** numaralı kutu çizimi (AT-SPI2 + OCR + yüksek kontrastlı görsel kontrol kutusu dedektörü) ve **kare dizisi (`--frames`)** ile animasyon izleme |
-| **Göz 3: Süreç Kümesi & GPU X-Ray** | [`src/eyes/process_xray.rs`](src/eyes/process_xray.rs) | Uygulama süreç soy ağacı (`AppCluster` + `cgroup`), `p50/p95/p99` spike istatistikleri, açık dosyalar (`/proc/<pid>/fd`), canlı `TCP/UDP` soket tablosu (`/proc/net/*`), Linux PSI (`/proc/pressure/*`), çift GPU telemetrisi (`NVIDIA RTX` + `AMD Radeon`) |
-| **Göz 4: Birleşik Log, Coredump & Bildirim** | [`src/eyes/logs_notify.rs`](src/eyes/logs_notify.rs) | `systemd-journald` JSON logları + `pc-eye launch` uygulama `stdout/stderr` kayıtları (`app_logs/*.log`) + **`coredumpctl` süreç çökme röntgeni (`SIGSEGV`/`SIGABRT`)** + `dunstctl history` masaüstü bildirimlerinin tek kronolojik akışta birleştirilmesi |
-| **Göz 5: Ses, Fiziksel PCM, WAV Kaydı & MPRIS** | [`src/eyes/audio_pipewire.rs`](src/eyes/audio_pipewire.rs) | `PipeWire` aktif ses akışları, **`pw-record` ile gerçek fiziksel PCM 16-bit ses sinyali (`rms_dbfs`, `peak_dbfs`, `audible_signal`)**, **Masaüstü Ses Kaydedici (`audio --op record --arg <ms>` -> `.wav`)**, **D-Bus MPRIS medya ve aktif tarayıcı URL (`xesam:url`) okuyucu**, ve ses/medya kontrolü |
-| **Yönetmen (Director) & Kara Kutu Daemon** | [`src/director/`](src/director/), [`src/daemon/`](src/daemon/) | **Yalıtılmış sanal ekran (`display`: kullanıcının ekranına bitişik olmayan headless çıkış, hedefli `window fullscreen`)**, Saf-Rust Wayland `zwlr_virtual_pointer_v1` + `zwp_virtual_keyboard_v1` (dinamik `memfd` XKB keymap ile tam Türkçe/UTF-8 dizgi yazımı), **Zengin Çok-Formatlı Pano (`MIME`, `chromium/x-source-url`, `cliphist` geçmişi, `--file` ile görsel/dosya kopyalama, `--restore-id`)**, **Kesintisiz Arka Plan `pc-eye daemon` (`.socket2.sock` Kara Kutu kaydedicisi)**, Watchdog korumalı `freeze`/`thaw` ve çok-modlu `wait` (`visual_settle`, `log_match`, `ui_match`, `port_open`) |
+- **More than the screen.** The agent can also read listening ports, crashed processes, the system journal,
+  file and service events and audio state ([SKILL.md](SKILL.md)).
+- **Measured.** On 2026-11-15, over 20 tasks × 3 runs with `claude-haiku-5-5` on one CachyOS + Hyprland machine,
+  Pc-Eye passed 60/60, wayland-mcp 0.5.2 passed 45/60 and a screenshot-and-coordinates baseline 37/60
+  ([leaderboard](evals/LEADERBOARD.md), in Turkish). We designed the tasks, only one outside tool was compared,
+  and 4 tasks (background state) use information the other two cannot read.
+- **Your logged-in Firefox.** A bundled extension gives the agent a numbered view of the page DOM.
 
----
+A survey of comparable tools is in [docs/YOL_HARITASI_2026-12-28.md](docs/YOL_HARITASI_2026-12-28.md) (Turkish).
 
-## Kurulum ve Çalıştırma
+## Install
+
+A release tarball with prebuilt x86_64 binaries will be available once v0.4 is out. For now, build from source
+with a stable Rust toolchain. `pc-eye-wm` also needs `libxkbcommon`, `libdrm`, `mesa` and `libglvnd`.
 
 ```bash
-cargo test
+git clone https://github.com/omerseyfettinozd/Pc-Eye && cd Pc-Eye
 cargo build --release
-install -m 755 target/release/pc-eye ~/.local/bin/pc-eye
+(cd wm && cargo build --release)
+install -Dm755 target/release/pc-eye ~/.local/bin/pc-eye
+install -Dm755 wm/target/release/pc-eye-wm ~/.local/bin/pc-eye-wm
+pc-eye init --dry-run    # show what would change
+pc-eye init              # skill, agents and MCP servers for Claude Code
+pc-eye doctor            # check the system; also turns the accessibility bus on
 ```
 
-### Sinir ağı OCR (isteğe bağlı, F6b)
+`pc-eye init --client codex` registers the MCP servers with Codex; `--client print` only prints the manual
+steps. Running it again is safe: changed files are backed up first and existing, different MCP entries are
+left alone. It lists missing optional tools (`grim`, `tesseract`, `wl-clipboard`, `dbus`) by Arch package name.
 
-Daemon ve MCP sunucusu, aşağıdaki dosyalar varsa tesseract yerine PP-OCRv5 (ONNX Runtime) kullanır;
-yoksa tesseract'a düşer. `pc-eye doctor` → `neural_ocr` kurulumu gösterir. `PCEYE_OCR=tesseract` kapatır.
+Claude Code plugin, as an alternative to `init` (use one of the two; the binaries must be on `PATH`):
 
-```bash
-M=~/.local/share/pc-eye/models/ppocrv5; mkdir -p $M
-for f in pp-ocrv5_mobile_det.onnx latin_pp-ocrv5_mobile_rec.onnx ppocrv5_latin_dict.txt; do
-  curl -sSL --fail -o $M/$f https://github.com/GreatV/oar-ocr/releases/download/v0.3.0/$f; done
-O=~/.local/share/pc-eye/onnxruntime; mkdir -p $O
-curl -sSL --fail https://github.com/microsoft/onnxruntime/releases/download/v1.30.1/onnxruntime-linux-x64-1.30.1.tgz | tar xz -C $O
+```text
+/plugin marketplace add omerseyfettinozd/Pc-Eye
+/plugin install pc-eye@pc-eye
 ```
 
-GPU (NVIDIA, isteğe bağlı): CUDA 13 + cuDNN 9 kütüphaneleri `~/.local/share/pc-eye/cuda/lib`'de ve
-ONNX Runtime'ın CUDA derlemesi varsa sinir ağı OCR'ı GPU'da çalışır (yoksa CPU). `PCEYE_OCR_GPU=0` kapatır.
+An AUR-style `PKGBUILD` is in [packaging/aur](packaging/aur/PKGBUILD); it is not published.
 
-Model yalnız tek bir paylaşılan süreçte yaşar: daemon ve her `pc-eye mcp` (her MCP istemcisi kendi sürecini
-açar) tanımayı `$XDG_RUNTIME_DIR/pc-eye/ocr.sock` üzerinden `pc-eye ocr-server`'a gönderir. Sunucu MCP'nin
-ilk araç çağrısında arka planda açılır, `PCEYE_OCR_IDLE_SECS` (varsayılan 300) boşta kalınca kapanır; VRAM
-istemci sayısından bağımsızdır (ısınmış ~0,6 GB, tam ekran OCR sonrası ~0,8 GB, boşta 0). Sunucuya
-ulaşılamazsa istemci süreç içi CPU motoruna düşer. `PCEYE_OCR_SHARED=0` eski süreç içi motoru kullanır.
+## Quick start
 
-```bash
-curl -sSL --fail https://github.com/microsoft/onnxruntime/releases/download/v1.30.1/onnxruntime-linux-x64-gpu_cuda13-1.30.1.tgz | tar xz -C $O
-W=$(mktemp -d); pip download --no-deps --only-binary :all: -d $W nvidia-cuda-runtime nvidia-cublas nvidia-curand nvidia-cudnn-cu13 nvidia-cuda-nvrtc
-L=~/.local/share/pc-eye/cuda/lib; mkdir -p $L
-for w in $W/*.whl; do python3 -c "import zipfile,sys,os
-z=zipfile.ZipFile(sys.argv[1])
-for n in z.namelist():
-    if '/lib/' in n and '.so' in n: open(os.path.join(sys.argv[2],os.path.basename(n)),'wb').write(z.read(n))" $w $L; done
-```
+`pc-eye init` registers two MCP servers: `pc-eye` (your own desktop) and `pc-eye-agent` (isolated session).
+Ask your agent, for example, "use pc-eye to open the calculator in an isolated session and compute 12 × 34".
 
-### pc-eye-wm: ajana özel kompozitör (F7)
-
-`wm/` krateindeki Smithay kompozitörü ajan oturumunu Hyprland yerine çalıştırır: ekrana hiç çizmez,
-uygulamaların tamponlarını doğrudan okur (yakalama ~4 ms), girdiyi hedef yüzeye kaynağında verir,
-"durdu" kararını kare sessizliğinden verir. Kullanıcının Hyprland'ine hiç dokunmaz.
+The same from the command line:
 
 ```bash
-(cd wm && cargo build --release) && install -m 755 wm/target/release/pc-eye-wm ~/.local/bin/
-pc-eye session start agent                     # varsayılan arka uç wm; eskisi: --backend hyprland / PC_EYE_BACKEND=hyprland
+pc-eye session start agent
 PC_EYE_SESSION=agent pc-eye launch -- kate
+PC_EYE_SESSION=agent pc-eye snapshot      # windows and the elements of the active one
+pc-eye session stop agent
 ```
 
-### Temel CLI Komutları
+All commands: `pc-eye --help`. CLI messages are currently in Turkish.
 
-```bash
-# Sistem yetenek, OCR, AT-SPI2, GPU ve arka plan daemon kontrolü
-pc-eye doctor
+## Safety model
 
-# Tek çağrıda birleşik masaüstü, sistem sağlığı (CPU/RAM/PSI/GPU), ses/MPRIS ve delta olay özeti
-pc-eye context
+Pc-Eye runs with your user's permissions. The guards reduce accidents and prompt-injection damage; they are
+not a sandbox. Details and known limits: [SECURITY.md](SECURITY.md).
 
-# Hedef pencerenin AT-SPI2 veya Otomatik Bellek-İçi OCR (eng+tur) UI elemanları ve Terminal ekran satırları
-pc-eye ui --window 0x55fd87a5cad0 --max-elements 20
+- The MCP `launch` tool opens installed desktop applications only. To let the agent run a program you are
+  developing, add its absolute path, or its folder, on its own line in `~/.config/pc-eye/launch-allow`.
+- Input to password managers is refused, as is input while a polkit, pinentry or lock prompt is present.
+- The browser bridge refuses banking, payment and identity-provider sites and hides secret field values.
+- The isolated session separates screen, input and apps, but shares your files, processes and network.
+- What the agent reads (screen text, logs, clipboard) goes to the model you connected.
 
-# Set-of-Marks numaralı görsel yakalama + dHash + pixel_diff_pct
-pc-eye vision --marks
+## Limits
 
-# Kare dizisi: animasyonun ne zaman durduğu, kareler arası değişim (zero-disk)
-pc-eye vision --frames 10 --interval-ms 100
+- Controlling your own desktop requires **Hyprland**.
+- The isolated session elsewhere (GNOME, KDE and others) is experimental and has not been tested on a real
+  GNOME or KDE system.
+- Tested on CachyOS; other distributions are unverified, and only x86_64 is targeted.
+- Applications without an accessibility tree (many Electron apps, games) are read with OCR, which is slower
+  and less exact.
 
-# Kullanıcının ekranından yalıtılmış sanal (headless) ekran: uygulamayı orada aç, tam ekran yap
-pc-eye display create --name AGENT-1 --mode 1920x1080@60   # workspace_id döner
-pc-eye launch --workspace <workspace_id> -- <uygulama>
-pc-eye window fullscreen --window <adres>                  # yalnız o pencere; --arg on|max|off|toggle
-pc-eye display mode --name AGENT-1 --mode 1920x2400@30     # uzun sayfayı tek karede yakala
-pc-eye display remove --name AGENT-1
+## Links
 
-# Süreç kümesi (AppCluster), açık dosyalar ve aktif ağ soketleri röntgeni
-pc-eye xray --pid 1234
-
-# Birleşik journald + uygulama stdout/stderr + coredumpctl çökmeleri + masaüstü bildirim geçmişi
-pc-eye logs --limit 20
-
-# PipeWire ses akışları + gerçek fiziksel PCM ses sinyali (dBFS) + MPRIS medya/URL + WAV ses kaydı
-pc-eye audio
-pc-eye audio --op record --arg 3000
-pc-eye audio --op play-pause
-
-# Semantik UI / OCR metni tıklama / doğrudan D-Bus DoAction / metin yazma
-pc-eye click-ui --name "New Conversation"
-pc-eye click-ui --mark 3
-
-# Saf-Rust Wayland sanal fare ve klavye (Türkçe/UTF-8 destekli)
-pc-eye input click --x 640 --y 360
-pc-eye input type --text "Merhaba Dünya! ŞĞÜÖÇİ"
-pc-eye input key --keys "Ctrl+Shift+P"
-
-# Zengin Pano (MIME türleri, kaynak URL, cliphist geçmişi, görsel/dosya kopyalama)
-pc-eye director clipboard
-pc-eye director clipboard --file /path/to/image.png
-pc-eye director clipboard --restore-id 16
-
-# Hyprland kısayollarını keşfetme ve tetikleme
-pc-eye director binds
-pc-eye director use-bind --text "SUPER+Return"
-
-# Kör sleep yerine deterministik çok-modlu bekleme (AT-SPI2 ve OCR destekli)
-pc-eye wait visual_settle --timeout-ms 3000
-pc-eye wait ui_match --match "Tamamlandı" --timeout-ms 5000
-pc-eye wait port_open --match "8080" --timeout-ms 5000
-
-# Tarayıcı köprüsü: sayfayı DOM'dan oku (~20 ms), numaralı ref ile tıkla/yaz
-pc-eye browser launch --url https://example.com     # ajan Firefox'u (ayrı profil, eklenti otomatik)
-pc-eye browser snapshot --query "gönder"            # [e12] button "Gönder" ...
-pc-eye browser type --ref e7 --text "Ali Veli" && pc-eye browser click --ref e12
-pc-eye browser wait --text "Kaydedildi" --timeout-ms 3000
-pc-eye browser click --name "Gönder"                # ref yerine görünen ad; --args '{"real":true}' gerçek imleç
-pc-eye browser run --args '{"steps":[{"op":"type","name":"Ad Soyad","text":"Ali"},{"op":"click","name":"Gönder"}]}'
-pc-eye browser pack                                  # imzalanmaya hazır XPI (günlük Firefox için)
-# Günlük Firefox'a kalıcı kurulum (bir kez): AMO API anahtarıyla imzala, xpi'yi Firefox'ta aç → "Ekle"
-#   npx web-ext sign --channel unlisted --source-dir ~/.local/share/pc-eye/extension \
-#     --artifacts-dir ~/.local/share/pc-eye/signed --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
-#   firefox ~/.local/share/pc-eye/signed/*.xpi       # yeni imza için manifest sürümünü artır
-pc-eye browser status                                # connected:true → köprü günlük Firefox'ta hazır
-pc-eye browser stop
-
-# Canlı Web Gözlem Paneli (http://127.0.0.1:7777)
-pc-eye serve --port 7777
-```
+- [Agent instructions and full tool guide](SKILL.md)
+- [Evaluation suite](evals/README.md) and [leaderboard](evals/LEADERBOARD.md) (Turkish)
+- [Roadmap](docs/YOL_HARITASI_2026-12-28.md) (Turkish)
+- Optional neural OCR (PP-OCRv5) setup: see [README.tr.md](README.tr.md)
+- [Security policy](SECURITY.md) · [MIT license](LICENSE)

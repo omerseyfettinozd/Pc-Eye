@@ -1,0 +1,14 @@
+{
+  "name": "pc-eye",
+  "description": "Pc-Eye plugin for Claude Code",
+  "owner": {
+    "name": "Ömer Seyfettin"
+  },
+  "plugins": [
+    {
+      "name": "pc-eye",
+      "source": "./",
+      "description": "See and operate a Linux desktop through accessibility trees. Needs the pc-eye binary on PATH."
+    }
+  ]
+}

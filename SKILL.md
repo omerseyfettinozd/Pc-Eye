@@ -7,7 +7,7 @@ description: 'Use pc-eye to see and operate this Linux desktop (CachyOS + Hyprla
 
 `pc-eye` gives AI agents complete "White-Box" visibility and deterministic control over the Linux Wayland (`Hyprland`) operating system without relying on slow, blind screenshot-guessing loops.
 
-Binary path: `/home/chaple/.local/bin/pc-eye` (also registered as MCP server `pc-eye` with `pc_eye_*` tools).
+Binary path: `pc-eye on PATH` (also registered as MCP server `pc-eye` with `pc_eye_*` tools).
 
 ---
 

@@ -3,6 +3,7 @@ pub mod browser;
 pub mod daemon;
 pub mod director;
 pub mod eyes;
+mod init;
 pub mod mcp;
 pub mod protocol;
 pub mod session;
@@ -30,6 +31,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Kurulum: skill ve ajan dosyaları, iki MCP kaydı, eksik araç raporu (tekrar çalıştırılabilir)
+    Init {
+        #[arg(long, value_enum, default_value_t = init::Client::Claude)]
+        client: init::Client,
+        /// Hiçbir şeyi değiştirmeden yapılacakları yaz
+        #[arg(long)]
+        dry_run: bool,
+    },
+
     /// Sistem hazırlık ve yetenek tanılama raporu (Hyprland, Wayland protokolleri, AT-SPI2, PipeWire, GPU, grim)
     Doctor,
 
@@ -461,11 +471,12 @@ fn run() -> Result<()> {
     session::validate_env()?;
     // MCP sunucusu Claude Code her açıldığında başlar: oturum ilk araç çağrısında açılır ki
     // kullanılmayan her oturum için boşta bir iç Hyprland çalışmasın.
-    if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. } | Commands::OcrServer) {
+    if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. } | Commands::OcrServer | Commands::Init { .. }) {
         session::activate(!matches!(cli.command, Commands::Daemon | Commands::BrowserHost { .. }))?;
     }
 
     match cli.command {
+        Commands::Init { client, dry_run } => init::run(client, dry_run)?,
         Commands::Doctor => {
             let hypr_sock = eyes::compositor::resolve_hyprland_socket(".socket.sock").ok();
             let hypr_event_sock = eyes::compositor::resolve_hyprland_socket(".socket2.sock").ok();

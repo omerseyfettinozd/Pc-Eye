@@ -1,0 +1,25 @@
+{
+  "name": "pc-eye",
+  "displayName": "Pc-Eye",
+  "version": "0.3.0",
+  "description": "See and operate a Linux desktop through accessibility trees, with an isolated agent session. Needs the pc-eye binary on PATH.",
+  "author": {
+    "name": "Ömer Seyfettin",
+    "url": "https://github.com/omerseyfettinozd"
+  },
+  "homepage": "https://github.com/omerseyfettinozd/Pc-Eye",
+  "repository": "https://github.com/omerseyfettinozd/Pc-Eye",
+  "license": "MIT",
+  "keywords": ["linux", "wayland", "hyprland", "computer-use", "mcp"],
+  "mcpServers": {
+    "pc-eye": {
+      "command": "pc-eye",
+      "args": ["mcp"]
+    },
+    "pc-eye-agent": {
+      "command": "pc-eye",
+      "args": ["mcp"],
+      "env": { "PC_EYE_SESSION": "agent" }
+    }
+  }
+}

@@ -1010,7 +1010,56 @@ fn found_named(elements: &[UiElement]) -> usize {
     elements.iter().filter(|e| !e.name.is_empty()).count()
 }
 
-fn is_browser_window(class: &str) -> bool {
+/// Tarayıcı penceresinde görünen sayfanın adresi. Bulunamazsa `None` (yükleniyor, erişilebilirlik kapalı).
+pub fn window_page_url(address: &str) -> Option<String> {
+    let desktop = crate::eyes::compositor::capture_desktop_state().ok()?;
+    let win = desktop.windows.iter().find(|w| w.address == address)?;
+    let conn = atspi_bus::connection().ok()?;
+    let pids = cluster_pids_cached(win.pid);
+    atspi_bus::block_on(async {
+        let apps = atspi_bus::children(&conn, "org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root").await;
+        for (service, root) in apps {
+            if !atspi_bus::service_pid(&conn, &service).await.map_or(false, |p| pids.contains(&p)) {
+                continue;
+            }
+            let mut tops = Vec::new();
+            for (_, p) in atspi_bus::children(&conn, &service, &root).await {
+                tops.push((p.clone(), atspi_bus::name(&conn, &service, &p).await.unwrap_or_default()));
+            }
+            // Başka pencerenin sitesi bu pencereninmiş gibi dönmesin: tek pencere yoksa başlık tutmalı.
+            let mut level = if tops.len() == 1 { vec![tops[0].0.clone()] } else { tops_for_title(&tops, &win.title) };
+            let mut budget = 600usize;
+            while !level.is_empty() && budget > 0 {
+                level.truncate(budget);
+                budget -= level.len();
+                let nodes = join_all(level.iter().map(|p| async {
+                    futures_util::join!(
+                        atspi_bus::role_name(&conn, &service, p),
+                        atspi_bus::states(&conn, &service, p),
+                        atspi_bus::children(&conn, &service, p),
+                    )
+                }))
+                .await;
+                let mut next = Vec::new();
+                for (path, (role, states, kids)) in level.iter().zip(nodes) {
+                    if !states.iter().any(|s| s == "showing") {
+                        continue;
+                    }
+                    if role.as_deref().map_or(false, |r| r.starts_with("document")) {
+                        if let Some(url) = atspi_bus::document_url(&conn, &service, path).await.filter(|u| !u.is_empty()) {
+                            return Some(url);
+                        }
+                    }
+                    next.extend(kids.into_iter().filter(|(s, _)| *s == service).map(|(_, p)| p));
+                }
+                level = next;
+            }
+        }
+        None
+    })
+}
+
+pub fn is_browser_window(class: &str) -> bool {
     const BROWSERS: &[&str] = &[
         "firefox", "librewolf", "floorp", "zen", "zen-browser", "chromium", "chrome", "google-chrome",
         "brave", "brave-browser", "vivaldi", "msedge", "microsoft-edge", "waterfox", "mullvadbrowser",

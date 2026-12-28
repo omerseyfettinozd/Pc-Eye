@@ -554,6 +554,11 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
                 .and_then(|v| v.as_u64())
                 .unwrap_or(3000);
             crate::director::launch_policy::enforce_mcp_launch_policy(&cmd_arr)?;
+            if args.get("diagnose").and_then(Value::as_bool) == Some(true) {
+                let watch = args.get("watch_ms").and_then(Value::as_u64).unwrap_or(crate::director::diagnose::DEFAULT_WATCH_MS);
+                let rep = crate::director::diagnose::run_and_diagnose(&cmd_arr, watch)?;
+                return Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&rep)? })]);
+            }
             let rec = launch_application(&cmd_arr, ws, timeout)?;
             vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&rec)? })]
         }
@@ -970,10 +975,11 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "pc_eye_launch",
-            "description": "Start an app, capture its output, return the new window. Only installed desktop apps (their own options, files, http(s) URLs) and paths the user listed in ~/.config/pc-eye/launch-allow; terminals open without arguments; shells, interpreters and wrappers are refused.",
+            "description": "Start an app, capture its output, return the new window. diagnose:true watches it for watch_ms (default 5000, max 25000) and returns in ONE call why it exited or crashed (exit code/signal, stack trace, last output) or, if running, its window, listening ports and error lines. Only installed desktop apps (their own options, files, http(s) URLs) and paths the user listed in ~/.config/pc-eye/launch-allow; terminals open without arguments; shells, interpreters and wrappers are refused.",
             "annotations": { "readOnlyHint": false, "destructiveHint": true },
             "inputSchema": { "type": "object", "required": ["command"], "properties": {
                 "command": { "type": "array", "items": { "type": "string" } },
+                "diagnose": { "type": "boolean" }, "watch_ms": { "type": "integer" },
                 "workspace": { "type": "string" },
                 "timeout_ms": { "type": "integer" },
                 "then": then.clone()

@@ -113,6 +113,11 @@ pub async fn states(conn: &Connection, service: &str, path: &str) -> Vec<String>
     }
 }
 
+/// Belge düğümünün adresi (tarayıcılar `DocURL` özniteliğiyle verir).
+pub async fn document_url(conn: &Connection, service: &str, path: &str) -> Option<String> {
+    call(conn, service, path, "org.a11y.atspi.Document", "GetAttributeValue", &("DocURL",)).await
+}
+
 pub async fn children(conn: &Connection, service: &str, path: &str) -> Vec<(String, String)> {
     call::<_, Vec<(String, OwnedObjectPath)>>(conn, service, path, ACCESSIBLE, "GetChildren", &())
         .await

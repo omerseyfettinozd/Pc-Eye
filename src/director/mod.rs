@@ -1,5 +1,6 @@
 pub mod cancel;
 pub mod control;
+pub mod diagnose;
 pub mod display;
 pub mod guard;
 pub mod input;

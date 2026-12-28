@@ -73,7 +73,7 @@ pub fn resolve_hyprland_socket(socket_name: &str) -> Result<PathBuf> {
     }
 
     Err(anyhow!(
-        "Hyprland UNIX soketi bulunamadı ({}/hypr/*/{})",
+        "Hyprland UNIX soketi bulunamadı ({}/hypr/*/{}). Kullanıcının kendi masaüstü yalnız Hyprland'de yönetilir; başka masaüstlerinde yalıtılmış oturumu kullanın: PC_EYE_SESSION=agent pc-eye <komut>",
         runtime_dir,
         socket_name
     ))

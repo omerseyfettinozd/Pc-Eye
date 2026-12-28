@@ -270,6 +270,14 @@ enum Commands {
         command: Vec<String>,
     },
 
+    /// Uygulamayı çalıştır ve izle: çökerse sinyal, yığın izi ve son çıktı; yaşıyorsa pencere ve portlar
+    Diagnose {
+        #[arg(long, default_value_t = director::diagnose::DEFAULT_WATCH_MS)]
+        watch_ms: u64,
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+
     /// Çok-modlu deterministik senkronizasyon: visual_settle | log_match | ui_match | port_open | openwindow | closewindow | activewindow
     Wait {
         #[arg(default_value = "visual_settle")]
@@ -479,6 +487,10 @@ enum RecipeOp {
     },
     Rename { id: String, name: String },
     Rm { id: String },
+    /// Paylaşmak için JSON olarak yaz: pc-eye recipe export r123 > form.json
+    Export { id: String },
+    /// Dosyadaki tarifi doğrulayıp ekle (oynatmadan önce `recipe show` ile okuyun)
+    Import { file: std::path::PathBuf },
 }
 
 fn main() {
@@ -772,6 +784,9 @@ fn run() -> Result<()> {
             )?;
             println!("{}", serde_json::to_string_pretty(&rec)?);
         }
+        Commands::Diagnose { watch_ms, command } => {
+            println!("{}", serde_json::to_string_pretty(&director::diagnose::run_and_diagnose(&command, watch_ms)?)?);
+        }
         Commands::Launch {
             workspace,
             timeout_ms,
@@ -1013,7 +1028,7 @@ fn run_recipe_command(op: RecipeOp) -> anyhow::Result<()> {
                 Some(w) => {
                     let ui = eyes::ui_atspi::inspect_window_ui(Some(&w), None, 80)?;
                     let names: Vec<String> = ui.elements.iter().map(|e| e.name.clone()).collect();
-                    recipes::applicable(&ui.window_class, &names)
+                    recipes::applicable(&ui.window_address, &ui.window_class, &names)
                 }
                 None => recipes::load(),
             };
@@ -1044,6 +1059,11 @@ fn run_recipe_command(op: RecipeOp) -> anyhow::Result<()> {
         RecipeOp::Rm { id } => {
             recipes::remove(&id)?;
             json!({ "ok": true })
+        }
+        RecipeOp::Export { id } => recipes::export(&id)?,
+        RecipeOp::Import { file } => {
+            let id = recipes::import(&serde_json::from_str(&std::fs::read_to_string(&file)?)?)?;
+            recipes::find(&id)?
         }
     };
     println!("{}", serde_json::to_string_pretty(&out)?);

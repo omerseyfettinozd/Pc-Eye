@@ -285,6 +285,13 @@ pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
     let replay = match program.get("recipe").and_then(Value::as_str) {
         Some(key) => {
             let recipe = recipes::find(key)?;
+            let desktop = crate::eyes::compositor::capture_desktop_state()?;
+            let address = match window {
+                Some(w) => crate::eyes::compositor::resolve_window_ref(w, &desktop.windows)?,
+                None => desktop.active_window_address.clone().unwrap_or_default(),
+            };
+            let class = desktop.windows.iter().find(|w| w.address == address).map(|w| w.class.as_str());
+            recipes::check_site(&recipe, class.unwrap_or_default(), &address)?;
             let empty = serde_json::Map::new();
             let args = program.get("args").and_then(Value::as_object).unwrap_or(&empty);
             let steps = recipes::instantiate(&recipe, args)?;

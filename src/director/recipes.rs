@@ -291,8 +291,45 @@ pub fn describe_steps(steps: &[Value]) -> String {
         .join(" → ")
 }
 
-fn skeleton(class: &str, steps: &[Value]) -> String {
+/// Tarayıcı tarifi yalnız kaydedildiği sitede geçerli: genel adlar ("E-posta", "Gönder") başka bir
+/// sitede de eşleşir ve oraya yazdırırdı. Diş (port) sayılmaz; yerel dosyada site `file`.
+fn site_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme.eq_ignore_ascii_case("file") {
+        return Some("file".into());
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    let host = if host.starts_with('[') { host.split(']').next()? } else { host.split(':').next()? };
+    (!host.is_empty()).then(|| host.trim_start_matches('[').to_lowercase())
+}
+
+fn current_site(address: &str) -> Option<String> {
+    site_of(&crate::eyes::ui_atspi::window_page_url(address)?)
+}
+
+/// Tarif bu pencerede oynatılabilir mi (tarayıcı değilse her zaman).
+pub fn check_site(recipe: &Value, class: &str, address: &str) -> Result<()> {
+    if !crate::eyes::ui_atspi::is_browser_window(class) {
+        return Ok(());
+    }
+    let here = current_site(address);
+    match (recipe["site"].as_str(), here.as_deref()) {
+        (Some(want), Some(got)) if want == got => Ok(()),
+        (want, got) => Err(anyhow!(
+            "tarif `{}` sitesine ait, açık sayfa `{}`: oynatılmadı",
+            want.unwrap_or("bilinmeyen"),
+            got.unwrap_or("bilinmeyen")
+        )),
+    }
+}
+
+fn skeleton(class: &str, site: Option<&str>, steps: &[Value]) -> String {
     let mut s = class.to_lowercase();
+    if let Some(site) = site {
+        s.push('@');
+        s.push_str(site);
+    }
     for step in steps {
         s.push('|');
         s.push_str(&serde_json::to_string(step).unwrap_or_default());
@@ -333,10 +370,15 @@ fn required_names(steps: &[Value], after_names: &[String]) -> Vec<String> {
 }
 
 /// Tarifi saklar ya da aynısı varsa görülme sayısını artırır. Dönüş: kimlik.
-fn upsert(class: &str, concrete: &[Value], after_names: &[String]) -> Result<String> {
+fn upsert(address: &str, class: &str, concrete: &[Value], after_names: &[String]) -> Result<String> {
+    let site = if crate::eyes::ui_atspi::is_browser_window(class) {
+        Some(current_site(address).ok_or_else(|| anyhow!("sayfanın sitesi okunamadı, tarif kaydedilmedi"))?)
+    } else {
+        None
+    };
     let _lock = lock_store()?;
     let (steps, params) = parametrize(concrete);
-    let id = format!("r{:07x}", fnv1a(&skeleton(class, &steps)) & 0x0fff_ffff);
+    let id = format!("r{:07x}", fnv1a(&skeleton(class, site.as_deref(), &steps)) & 0x0fff_ffff);
     let mut all = load();
     let t = now();
     if let Some(r) = all.iter_mut().find(|r| r["id"] == id.as_str()) {
@@ -347,6 +389,7 @@ fn upsert(class: &str, concrete: &[Value], after_names: &[String]) -> Result<Str
             "id": id,
             "name": format!("{}: {}", class, describe_steps(&steps)),
             "class": class,
+            "site": site,
             "requires": required_names(&steps, after_names),
             "params": params,
             "steps": steps,
@@ -413,7 +456,7 @@ pub fn record(address: &str, class: &str, steps: &[Value], after_names: &[String
     if trail.steps.len() > MAX_TRAIL_STEPS || trail.steps.len() < 2 {
         return None;
     }
-    let id = upsert(&trail.class, &trail.steps, after_names).ok()?;
+    let id = upsert(&trail.address, &trail.class, &trail.steps, after_names).ok()?;
     if let Some(old) = trail.saved.replace(id.clone()) {
         if old != id && !trail.from_recipe {
             remove_if_unused(&old);
@@ -481,6 +524,72 @@ pub fn rename(id: &str, name: &str) -> Result<()> {
     save_all(all)
 }
 
+/// Paylaşılabilir biçim: kullanım sayıları ve zamanlar çıkar, değerler zaten parametre.
+pub fn export(id: &str) -> Result<Value> {
+    let r = find(id)?;
+    let mut out = Map::new();
+    out.insert("pc_eye_recipe".into(), json!(1));
+    for k in ["name", "class", "site", "requires", "params", "steps"] {
+        out.insert(k.into(), r[k].clone());
+    }
+    Ok(Value::Object(out))
+}
+
+/// Başkasından gelen tarifi doğrulayıp ekler. Yalnız bilinen adımlar kabul edilir; koordinat ya da
+/// korumayı kaldıran alan taşınamaz. Oynatmadan önce `recipe show` ile okunmalıdır.
+pub fn import(v: &Value) -> Result<String> {
+    if v["pc_eye_recipe"] != 1 {
+        return Err(anyhow!("pc-eye tarif dosyası değil"));
+    }
+    let clean = |s: &str| !s.is_empty() && s.chars().count() <= 300 && !s.chars().any(char::is_control);
+    let class = v["class"].as_str().filter(|c| clean(c)).ok_or_else(|| anyhow!("tarifte pencere sınıfı yok"))?;
+    let site = v["site"].as_str().filter(|s| clean(s));
+    if crate::eyes::ui_atspi::is_browser_window(class) && site.is_none() {
+        return Err(anyhow!("tarayıcı tarifinde site yok"));
+    }
+    let strings = |k: &str| -> Result<Vec<String>> {
+        v[k].as_array()
+            .ok_or_else(|| anyhow!("`{}` dizi olmalı", k))?
+            .iter()
+            .map(|x| x.as_str().filter(|s| clean(s)).map(String::from).ok_or_else(|| anyhow!("`{}` geçersiz", k)))
+            .collect()
+    };
+    let (requires, params) = (strings("requires")?, strings("params")?);
+    let steps = v["steps"].as_array().filter(|s| (1..=MAX_TRAIL_STEPS).contains(&s.len())).ok_or_else(|| anyhow!("adım sayısı geçersiz"))?;
+    const KEYS: &[&str] = &["click", "open", "set", "text", "select", "option", "type", "key", "wait", "expect", "gone", "timeout_ms"];
+    for s in steps {
+        let o = s.as_object().ok_or_else(|| anyhow!("adım nesne olmalı"))?;
+        for (k, x) in o {
+            let ok = KEYS.contains(&k.as_str())
+                && match x {
+                    Value::String(t) => clean(t),
+                    Value::Number(_) => k == "timeout_ms",
+                    Value::Object(e) => {
+                        matches!(k.as_str(), "expect" | "wait")
+                            && e.iter().all(|(k, x)| matches!(k.as_str(), "text" | "gone" | "timeout_ms") && x.as_str().map_or(x.is_u64(), clean))
+                    }
+                    _ => false,
+                };
+            if !ok {
+                return Err(anyhow!("tarifte izin verilmeyen alan: {}", k));
+            }
+        }
+    }
+    let _lock = lock_store()?;
+    let id = format!("r{:07x}", fnv1a(&skeleton(class, site, steps)) & 0x0fff_ffff);
+    let mut all = load();
+    if !all.iter().any(|r| r["id"] == id.as_str()) {
+        let t = now();
+        all.push(json!({
+            "id": id, "name": format!("{}: {}", class, describe_steps(steps)), "class": class, "site": site,
+            "requires": requires, "params": params, "steps": steps,
+            "created": t, "last_used": t, "seen": 1, "runs": 0, "imported": true,
+        }));
+        save_all(all)?;
+    }
+    Ok(id)
+}
+
 pub fn remove(id: &str) -> Result<()> {
     let _lock = lock_store()?;
     let mut all = load();
@@ -493,7 +602,7 @@ pub fn remove(id: &str) -> Result<()> {
 }
 
 /// Bu pencereye uyan tarifler (sınıf + gerekli adların hepsi görünür).
-pub fn applicable(class: &str, element_names: &[String]) -> Vec<Value> {
+pub fn applicable(address: &str, class: &str, element_names: &[String]) -> Vec<Value> {
     let names: Vec<String> = element_names.iter().map(|n| crate::eyes::fold(n)).collect();
     let mut hits: Vec<Value> = load()
         .into_iter()
@@ -507,6 +616,11 @@ pub fn applicable(class: &str, element_names: &[String]) -> Vec<Value> {
                 })
         })
         .collect();
+    // Site yalnız aday varsa okunur (ağaç gezmek ~20 ms).
+    if !hits.is_empty() && crate::eyes::ui_atspi::is_browser_window(class) {
+        let here = current_site(address);
+        hits.retain(|r| r["site"].is_string() && r["site"].as_str() == here.as_deref());
+    }
     hits.sort_by_key(|r| {
         std::cmp::Reverse((r["runs"].as_u64().unwrap_or(0) + r["seen"].as_u64().unwrap_or(0), r["last_used"].as_u64().unwrap_or(0)))
     });
@@ -522,7 +636,7 @@ pub fn annotate_snapshot(snap: &mut Value) {
         return;
     };
     let names: Vec<String> = elements.iter().filter_map(|e| e["name"].as_str().map(String::from)).collect();
-    let hits = applicable(class, &names);
+    let hits = applicable(target["address"].as_str().unwrap_or_default(), class, &names);
     if hits.is_empty() {
         return;
     }
@@ -591,6 +705,27 @@ mod tests {
     }
 
     #[test]
+    fn sites_are_hosts() {
+        assert_eq!(site_of("https://Ornek.com:8443/a?b=http://x"), Some("ornek.com".into()));
+        assert_eq!(site_of("https://ornek.com@kotu.dev/"), Some("kotu.dev".into()));
+        assert_eq!(site_of("http://[::1]:80/"), Some("::1".into()));
+        assert_eq!(site_of("file:///home/x"), Some("file".into()));
+        assert_eq!(site_of("about:blank"), None);
+    }
+
+    #[test]
+    fn import_rejects_unknown_or_unsafe_fields() {
+        let base = json!({"pc_eye_recipe": 1, "class": "firefox", "site": "a.b", "requires": ["Ad"], "params": ["Ad"], "steps": [{"set": "Ad", "text": "{Ad}"}]});
+        let with = |k: &str, v: Value| { let mut b = base.clone(); b[k] = v; b };
+        assert!(import(&with("site", Value::Null)).is_err());
+        assert!(import(&with("steps", json!([{"click": {"mark": 3}}]))).is_err());
+        assert!(import(&with("steps", json!([{"click": "A", "allow_protected": true}]))).is_err());
+        assert!(import(&with("steps", json!([{"click": "A\u{1b}[2J"}]))).is_err());
+        assert!(import(&with("steps", json!([]))).is_err());
+        assert!(import(&json!({"class": "x"})).is_err());
+    }
+
+    #[test]
     fn repeated_params_get_suffixes() {
         let (_, params) = parametrize(&[json!({"type": "a"}), json!({"type": "b"})]);
         assert_eq!(params, vec!["text", "text_2"]);
@@ -605,23 +740,23 @@ mod tests {
 
         // Program doldurdu, ardından ajan Gönder'e ayrıca tıkladı: tek tarif, kısa hali silinir.
         let steps = form_steps();
-        let short = record("0xabc", "firefox", &steps[..3], &after).unwrap();
-        let long = record("0xabc", "firefox", &steps[3..], &after).unwrap();
+        let short = record("0xabc", "gtkform", &steps[..3], &after).unwrap();
+        let long = record("0xabc", "gtkform", &steps[3..], &after).unwrap();
         assert_ne!(short, long);
         let all = load();
         assert_eq!(all.len(), 1, "{:?}", all);
         assert_eq!(all[0]["id"], long.as_str());
 
-        assert_eq!(applicable("Firefox", &after).len(), 1);
-        assert!(applicable("firefox", &after[..2]).is_empty());
-        assert!(applicable("kitty", &after).is_empty());
+        assert_eq!(applicable("0x1", "Gtkform", &after).len(), 1);
+        assert!(applicable("0x1", "gtkform", &after[..2]).is_empty());
+        assert!(applicable("0x1", "kitty", &after).is_empty());
 
         // Aynı akış başka değerlerle: yeni tarif değil, görülme sayısı.
         break_trail();
         let mut again = form_steps();
         again[0]["text"] = json!("Can Er");
         again[3]["expect"] = json!("Kaydedildi: Can Er");
-        record("0xdef", "firefox", &again, &after).unwrap();
+        record("0xdef", "gtkform", &again, &after).unwrap();
         let all = load();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0]["seen"], 2);

@@ -818,6 +818,7 @@ pub fn click_ui_element_n(
     };
     spans.mark("once_kare");
 
+    let settle = ClickSettle::new(&matched, use_dbus, clicks, window_addr);
     let (receipt, verification) = with_verification_from(region, before, || {
         crate::director::cancel::check()?;
         if use_dbus {
@@ -881,7 +882,77 @@ pub fn click_ui_element_n(
             }
         }
     }
+    let mut receipt = receipt;
+    if settle.wait() {
+        receipt.details.push_str("; pencere bu tıklamayla kapandı");
+    }
     Ok(attach_verification(receipt, verification))
+}
+
+/// Tıklamanın sonucu görüntüden geç oturan denetimler. İlk piksel değişiminde dönünce ajan eski durumu
+/// okuyor, "işlemedi" sanıp yeniden tıklıyordu (anahtar geri döndü, sıradaki iletişim kutusu boş geçildi).
+struct ClickSettle {
+    start: std::time::Instant,
+    /// Aç/kapa denetimi: servis, yol, tıklamadan önceki durum.
+    toggle: Option<(String, String, Vec<String>)>,
+    /// D-Bus ile basılan düğmenin penceresi.
+    window: Option<String>,
+}
+
+/// GTK anahtarı erişilebilirlik durumunu kayma animasyonu bitince günceller.
+const TOGGLE_SETTLE_MS: u64 = 600;
+/// GTK, D-Bus ile etkinleştirilen düğmenin `clicked` sinyalini 250 ms sonra verir.
+const DBUS_BUTTON_SETTLE_MS: u64 = 400;
+/// Pencere kapandıysa ardından gelecek pencere (sihirbazın sonraki adımı) için pay.
+const NEXT_WINDOW_MS: u64 = 700;
+
+fn toggle_state(states: &[String]) -> Vec<String> {
+    states.iter().filter(|s| matches!(s.as_str(), "checked" | "pressed" | "expanded")).cloned().collect()
+}
+
+impl ClickSettle {
+    fn new(el: &UiElement, use_dbus: bool, clicks: u32, window_addr: Option<&str>) -> Self {
+        let reachable = !el.dbus_service.is_empty() && clicks <= 1;
+        let toggle = (reachable && matches!(el.role.as_str(), "switch" | "check box" | "checkbox" | "toggle button"))
+            .then(|| {
+                let before = crate::eyes::ui_atspi::atspi_states(&el.dbus_service, &el.dbus_path);
+                (el.dbus_service.clone(), el.dbus_path.clone(), toggle_state(&before))
+            });
+        let window = (use_dbus && matches!(el.role.as_str(), "push button" | "button"))
+            .then(|| window_addr_geometry(window_addr).map(|(addr, _)| addr))
+            .flatten();
+        Self { start: std::time::Instant::now(), toggle, window }
+    }
+
+    fn poll(&self, max_ms: u64, mut done: impl FnMut() -> bool) -> bool {
+        loop {
+            if done() {
+                return true;
+            }
+            if self.start.elapsed() >= Duration::from_millis(max_ms) {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// Dönüş: düğmenin penceresi kapandı mı.
+    fn wait(&self) -> bool {
+        if let Some((service, path, before)) = &self.toggle {
+            self.poll(TOGGLE_SETTLE_MS, || {
+                toggle_state(&crate::eyes::ui_atspi::atspi_states(service, path)) != *before
+            });
+        }
+        let Some(addr) = &self.window else { return false };
+        let closed = self.poll(DBUS_BUTTON_SETTLE_MS, || {
+            capture_desktop_state().map_or(false, |d| !d.windows.iter().any(|w| w.address == *addr))
+        });
+        if closed {
+            let limit = self.start.elapsed().as_millis() as u64 + NEXT_WINDOW_MS;
+            self.poll(limit, || capture_desktop_state().map_or(false, |d| d.active_window_address.is_some()));
+        }
+        closed
+    }
 }
 
 /// Noktayı içeren görünür pencere (adres, geometri).

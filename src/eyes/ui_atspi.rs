@@ -1114,6 +1114,12 @@ pub fn is_browser_window(class: &str) -> bool {
         .any(|part| BROWSERS.contains(&part) || part.starts_with("firefox") || part.starts_with("chromium"))
 }
 
+/// Elemanın o anki durumları (önbelleksiz).
+pub fn atspi_states(service: &str, path: &str) -> Vec<String> {
+    let Ok(conn) = atspi_bus::connection() else { return Vec::new() };
+    atspi_bus::block_on(atspi_bus::states(&conn, service, path))
+}
+
 /// Bir metin kutusunun güncel içeriği (yazma sonrası doğrulama için).
 pub fn atspi_read_text(service: &str, path: &str) -> Option<String> {
     let conn = atspi_bus::connection().ok()?;

@@ -23,40 +23,45 @@ sürükle-bırakta 0/3.
 
 ### Masaüstü (kendi 20 görevimiz)
 
-| Sistem | Başarı | GUI (15 görev) | Arka plan (5 görev) | Toplam süre | Görev başı $ |
-| --- | --- | --- | --- | --- | --- |
-| **pc-eye** | **57/60** | 42/45 | 15/15 | 784 s | $0.0041 |
-| cua-driver 0.87.0 | 39/60 | 39/45 | 0/15 | 948 s | $0.0054 |
-<!-- F13-MASAUSTU-EK -->
+| Sistem | Başarı | GUI (15 görev) | Arka plan (5 görev) | Toplam süre | Medyan | Görev başı $ |
+| --- | --- | --- | --- | --- | --- | --- |
+| **pc-eye** (düzeltilmiş, `6138aa3`) | 60/60 | 45/45 | 15/15 | 670 s | 7.9 s | $0.0030 |
+| pc-eye (düzeltmeden önce, `01ed39c`) | 57/60 | 42/45 | 15/15 | 784 s | 9.0 s | $0.0041 |
+| hypruse 0.17.1 | 56/60 | 44/45 | 12/15 | 1220 s | 15.4 s | $0.0052 |
+| computer-use-linux 0.7.77 | 42/60 | 42/45 | 0/15 | 1791 s | 13.9 s | $0.0193 |
+| cua-driver 0.87.0 | 39/60 | 39/45 | 0/15 | 948 s | 11.6 s | $0.0054 |
 
-**pc-eye'nin kaybettikleri:** `hard-settings` 1/3 ve `hard-wizard` 2/3. İkisinde de tıklamanın sonucu
-uygulama oturmadan okunuyor, ajan yeniden tıklıyordu. Ölçümden sonra düzeltildi; düzeltilmiş sürümün
-koşusu ayrıca yazılır, bu satır değiştirilmez. cua-driver `hard-wizard`da 3/3 ile önde.
-Arka plan görevleri (çöken süreç, indirme, port, günlük, dinleyen PID) rakiplerde karşılığı olmayan
-araçlar ister; GUI sütunu daha adil kıyastır.
+Rakiplerle aynı anda koşan pc-eye sürümü 57/60 yaptı: `hard-settings` 1/3, `hard-wizard` 2/3. İkisinde de
+tıklamanın sonucu uygulama oturmadan okunuyor, ajan yeniden tıklıyordu. Hata bu görevlerde bulunup
+düzeltildi, ardından tur baştan koşuldu; yani 60/60, bu görevleri gördükten sonraki sonuçtur ve süresi daha
+az yüklü makinede ölçülmüş olabilir. Rakiplere böyle bir düzeltme turu verilmedi.
 
-| Görev | pc-eye | cua-driver |
-| --- | --- | --- |
-| crash-signal | 3/3  9.8s | 0/3  6.7s |
-| download-wait | 3/3  10.7s | 0/3  11.2s |
-| hard-cross-app | 3/3  7.5s | 3/3  11.7s |
-| hard-dolphin-move | 3/3  59.0s | 3/3  60.2s |
-| hard-kate-save-as | 3/3  14.7s | 3/3  29.3s |
-| hard-process-form | 3/3  10.4s | 0/3  10.4s |
-| hard-settings | 1/3  22.8s | 0/3  26.4s |
-| hard-web-long | 3/3  5.7s | 3/3  11.7s |
-| hard-web-validation | 3/3  10.5s | 3/3  12.0s |
-| hard-wizard | 2/3  18.4s | 3/3  22.2s |
-| live-youtube-play | 3/3  14.0s | 3/3  24.3s |
-| logs-journal | 3/3  9.4s | 0/3  7.8s |
-| ocr-canvas-read | 3/3  4.4s | 3/3  5.4s |
-| recipe-web-form | 3/3  7.0s | 3/3  13.9s |
-| terminal-read | 3/3  3.7s | 0/3  8.8s |
-| ui-click-button | 3/3  5.0s | 3/3  7.8s |
-| ui-form-fill | 3/3  12.5s | 3/3  15.7s |
-| web-form-fill | 3/3  7.7s | 3/3  12.9s |
-| web-table-read | 3/3  4.1s | 3/3  4.8s |
-| xray-port | 3/3  4.4s | 0/3  6.7s |
+Önde olmadığımız yerler: hypruse, düzeltmeden önceki sürümü GUI'de geçti (44/45'e 42/45); `live-youtube-play`de
+hypruse medyanda daha hızlı. hypruse arka plan görevlerini uçbirim açıp komut çalıştırarak yaptı (12/15);
+diğer iki rakipte bu bilgileri okuyacak yol yoktu.
+
+| Görev | pc-eye | hypruse | computer-use-linux | cua-driver |
+| --- | --- | --- | --- | --- |
+| crash-signal | 3/3  8.1s | 2/3  35.5s | 0/3  9.8s | 0/3  6.7s |
+| download-wait | 3/3  10.7s | 2/3  74.6s | 0/3  26.5s | 0/3  11.2s |
+| hard-cross-app | 3/3  7.7s | 3/3  10.8s | 3/3  13.0s | 3/3  11.7s |
+| hard-dolphin-move | 3/3  33.0s | 3/3  35.0s | 3/3  92.7s | 3/3  60.2s |
+| hard-kate-save-as | 3/3  15.2s | 3/3  20.8s | 0/3  300.0s | 3/3  29.3s |
+| hard-process-form | 3/3  10.7s | 3/3  26.4s | 0/3  11.9s | 0/3  10.4s |
+| hard-settings | 3/3  11.4s | 3/3  24.8s | 3/3  46.5s | 0/3  26.4s |
+| hard-web-long | 3/3  5.8s | 3/3  22.5s | 3/3  9.7s | 3/3  11.7s |
+| hard-web-validation | 3/3  10.2s | 3/3  11.9s | 3/3  13.9s | 3/3  12.0s |
+| hard-wizard | 3/3  15.9s | 2/3  18.0s | 3/3  16.7s | 3/3  22.2s |
+| live-youtube-play | 3/3  24.6s | 3/3  19.1s | 3/3  32.6s | 3/3  24.3s |
+| logs-journal | 3/3  5.7s | 2/3  21.6s | 0/3  10.2s | 0/3  7.8s |
+| ocr-canvas-read | 3/3  3.6s | 3/3  5.0s | 3/3  4.6s | 3/3  5.4s |
+| recipe-web-form | 3/3  6.4s | 3/3  11.3s | 3/3  18.0s | 3/3  13.9s |
+| terminal-read | 3/3  3.6s | 3/3  6.4s | 3/3  5.9s | 0/3  8.8s |
+| ui-click-button | 3/3  4.6s | 3/3  5.4s | 3/3  7.4s | 3/3  7.8s |
+| ui-form-fill | 3/3  7.1s | 3/3  14.0s | 3/3  23.4s | 3/3  15.7s |
+| web-form-fill | 3/3  8.1s | 3/3  12.1s | 3/3  17.0s | 3/3  12.9s |
+| web-table-read | 3/3  3.7s | 3/3  5.7s | 3/3  5.5s | 3/3  4.8s |
+| xray-port | 3/3  4.3s | 3/3  28.3s | 0/3  8.3s | 0/3  6.7s |
 
 ### Web (24 görev)
 
@@ -83,7 +88,7 @@ web-snapshot-scope, web-upload.
   zamanlı oturumlar aynı izleme klasörünü paylaşıyordu. İkisi de düzeltilip tur baştan koşuldu.
 - OSWorld Calc koşulmadı.
 
-Kaynak dosyalar: `evals/results/20261229-*-f13{c,g,h,w}-*-agent.json`.
+Kaynak dosyalar: `evals/results/20261229-*-f13{c,g,h,s,w}-*-agent.json`.
 
 ## F10: dış rakip kıyası (2026-11-15)
 

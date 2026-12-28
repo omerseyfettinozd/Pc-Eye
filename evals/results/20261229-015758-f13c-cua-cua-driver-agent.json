@@ -1,0 +1,1114 @@
+{
+ "tier": "agent",
+ "started": "20261229-015758-f13c-cua-cua-driver",
+ "seed": 1229,
+ "model": "claude-haiku-5-5",
+ "pceye_version": "0.3.0",
+ "git_commit": "10d3a37",
+ "summary": {
+  "tasks": [
+   {
+    "task": "cua-click-button",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9430.6,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 47939,
+    "median_output_tokens": 616,
+    "cost_usd": 0.0093
+   },
+   {
+    "task": "cua-click-icon",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 11885.7,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 48123,
+    "median_output_tokens": 918,
+    "cost_usd": 0.01
+   },
+   {
+    "task": "cua-color-picker",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9211.9,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 47911,
+    "median_output_tokens": 503,
+    "cost_usd": 0.0088
+   },
+   {
+    "task": "cua-date-picker",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 28519.8,
+    "median_turns": 13,
+    "median_tool_calls": 12,
+    "median_input_tokens": 217122,
+    "median_output_tokens": 2811,
+    "cost_usd": 0.0292
+   },
+   {
+    "task": "cua-drag-drop",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 11424.1,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 48674,
+    "median_output_tokens": 937,
+    "cost_usd": 0.0113
+   },
+   {
+    "task": "cua-drag-slider",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 20730.1,
+    "median_turns": 10,
+    "median_tool_calls": 9,
+    "median_input_tokens": 121202,
+    "median_output_tokens": 2062,
+    "cost_usd": 0.0161
+   },
+   {
+    "task": "cua-fill-form",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 19852.5,
+    "median_turns": 9,
+    "median_tool_calls": 8,
+    "median_input_tokens": 131240,
+    "median_output_tokens": 1906,
+    "cost_usd": 0.0212
+   },
+   {
+    "task": "cua-right-click-menu",
+    "runs": 3,
+    "passed": 2,
+    "setup_errors": 0,
+    "median_ms": 25691.7,
+    "median_turns": 9,
+    "median_tool_calls": 8,
+    "median_input_tokens": 139194,
+    "median_output_tokens": 2670,
+    "cost_usd": 0.0182
+   },
+   {
+    "task": "cua-select-dropdown",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9849.7,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 68583,
+    "median_output_tokens": 481,
+    "cost_usd": 0.0122
+   },
+   {
+    "task": "cua-spreadsheet-cell",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10690.0,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 51559,
+    "median_output_tokens": 664,
+    "cost_usd": 0.0111
+   },
+   {
+    "task": "cua-toggle-switch",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10596.9,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 49132,
+    "median_output_tokens": 558,
+    "cost_usd": 0.0099
+   },
+   {
+    "task": "cua-typing-input",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9255.9,
+    "median_turns": 5,
+    "median_tool_calls": 4,
+    "median_input_tokens": 47147,
+    "median_output_tokens": 386,
+    "cost_usd": 0.0084
+   },
+   {
+    "task": "cua-video-player",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9863.8,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 48117,
+    "median_output_tokens": 721,
+    "cost_usd": 0.0096
+   }
+  ],
+  "pass_rate": 0.974,
+  "total_cost_usd": 0.1753
+ },
+ "session": "f13c-cua",
+ "toolset": "cua-driver",
+ "browser": "atspi",
+ "runs": [
+  {
+   "task": "cua-click-button",
+   "attempt": 0,
+   "vars": {
+    "title": "Simple Task",
+    "desc": "Click the \"Click Me\" button on the page.",
+    "pid": 1506165
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9430.6,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0031588899999999997,
+   "input_tokens": 48011,
+   "output_tokens": 616,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-click-button",
+   "attempt": 1,
+   "vars": {
+    "title": "Simple Task",
+    "desc": "Click the \"OK\" button on the page.",
+    "pid": 1515465
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 8859.6,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0029494500000000006,
+   "input_tokens": 47181,
+   "output_tokens": 368,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-click-button",
+   "attempt": 2,
+   "vars": {
+    "title": "Simple Task",
+    "desc": "Click the \"Cancel\" button on the page.",
+    "pid": 1522549
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9708.4,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0031503500000000005,
+   "input_tokens": 47939,
+   "output_tokens": 630,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-click-icon",
+   "attempt": 0,
+   "vars": {
+    "title": "Icon Click Task",
+    "desc": "Click the Favorites icon.",
+    "pid": 1529619
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 12387.4,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00340526,
+   "input_tokens": 48301,
+   "output_tokens": 1041,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-click-icon",
+   "attempt": 1,
+   "vars": {
+    "title": "Icon Click Task",
+    "desc": "Click the Home icon.",
+    "pid": 1539945
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 11885.7,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0033145300000000004,
+   "input_tokens": 48123,
+   "output_tokens": 884,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-click-icon",
+   "attempt": 2,
+   "vars": {
+    "title": "Icon Click Task",
+    "desc": "Click the Profile icon.",
+    "pid": 1551813
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 11764.1,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0032873700000000004,
+   "input_tokens": 47583,
+   "output_tokens": 918,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-color-picker",
+   "attempt": 0,
+   "vars": {
+    "title": "Color Picker Task",
+    "desc": "Select the blue color.",
+    "pid": 1562742
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9293.1,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00309231,
+   "input_tokens": 47953,
+   "output_tokens": 503,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-color-picker",
+   "attempt": 1,
+   "vars": {
+    "title": "Color Picker Task",
+    "desc": "Select the green color.",
+    "pid": 1576566
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9211.9,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00259664,
+   "input_tokens": 45267,
+   "output_tokens": 610,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-color-picker",
+   "attempt": 2,
+   "vars": {
+    "title": "Color Picker Task",
+    "desc": "Select the green color.",
+    "pid": 1584657
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9124.6,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0030705,
+   "input_tokens": 47911,
+   "output_tokens": 472,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-date-picker",
+   "attempt": 0,
+   "vars": {
+    "title": "Date Picker Task",
+    "desc": "Select December 25, 2024.",
+    "pid": 1593807
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 22550.5,
+   "is_error": false,
+   "turns": 12,
+   "cost_usd": 0.006855099999999999,
+   "input_tokens": 177699,
+   "output_tokens": 2173,
+   "tool_calls": 11,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 8
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-date-picker",
+   "attempt": 1,
+   "vars": {
+    "title": "Date Picker Task",
+    "desc": "Select January 15, 2024.",
+    "pid": 1607940
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 50917.4,
+   "is_error": false,
+   "turns": 18,
+   "cost_usd": 0.013399230000000002,
+   "input_tokens": 395586,
+   "output_tokens": 6162,
+   "tool_calls": 17,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 14
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1946,
+      "y": 585
+     },
+     {
+      "x": 1280,
+      "y": 800
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "cua-date-picker",
+   "attempt": 2,
+   "vars": {
+    "title": "Date Picker Task",
+    "desc": "Select December 25, 2024.",
+    "pid": 1630114
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 28519.8,
+   "is_error": false,
+   "turns": 13,
+   "cost_usd": 0.008994460000000001,
+   "input_tokens": 217122,
+   "output_tokens": 2811,
+   "tool_calls": 12,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 9
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-drag-drop",
+   "attempt": 0,
+   "vars": {
+    "title": "Drag and Drop Task",
+    "desc": "Drag the Broccoli to the Vegetables box.",
+    "pid": 1643829
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 13837.0,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00459886,
+   "input_tokens": 70431,
+   "output_tokens": 1295,
+   "tool_calls": 6,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-drag-drop",
+   "attempt": 1,
+   "vars": {
+    "title": "Drag and Drop Task",
+    "desc": "Drag the Apple to the Fruits box.",
+    "pid": 1651680
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10240.7,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0032499000000000004,
+   "input_tokens": 48158,
+   "output_tokens": 694,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-drag-drop",
+   "attempt": 2,
+   "vars": {
+    "title": "Drag and Drop Task",
+    "desc": "Drag the Broccoli to the Vegetables box.",
+    "pid": 1659449
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 11424.1,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00340335,
+   "input_tokens": 48674,
+   "output_tokens": 937,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-drag-slider",
+   "attempt": 0,
+   "vars": {
+    "title": "Slider Task",
+    "desc": "Set the Brightness slider to 50.",
+    "pid": 1665941
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 8904.9,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00218182,
+   "input_tokens": 30455,
+   "output_tokens": 631,
+   "tool_calls": 3,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-drag-slider",
+   "attempt": 1,
+   "vars": {
+    "title": "Slider Task",
+    "desc": "Set the Quality slider to 90.",
+    "pid": 1671088
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 20730.1,
+   "is_error": false,
+   "turns": 10,
+   "cost_usd": 0.0053711,
+   "input_tokens": 121202,
+   "output_tokens": 2062,
+   "tool_calls": 9,
+   "tools": {
+    "mcp__rival__browser": 1,
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-drag-slider",
+   "attempt": 2,
+   "vars": {
+    "title": "Slider Task",
+    "desc": "Set the Quality slider to 90.",
+    "pid": 1681704
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 24997.1,
+   "is_error": false,
+   "turns": 11,
+   "cost_usd": 0.00858065,
+   "input_tokens": 181787,
+   "output_tokens": 2467,
+   "tool_calls": 10,
+   "tools": {
+    "mcp__rival__browser": 1,
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 7
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-fill-form",
+   "attempt": 0,
+   "vars": {
+    "title": "Form Submission",
+    "desc": "Fill out the form with the following information: Name: \"Alex Johnson\", Email: \"alex.j@example.com\", Age: 28, Country: \"UK\", Comments: \"Looking forward to hearing from you!\", Subscribe to newsletter: Yes, Gender: \"other\". Then submit the form.",
+    "pid": 1691708
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 20081.4,
+   "is_error": false,
+   "turns": 10,
+   "cost_usd": 0.00774277,
+   "input_tokens": 152495,
+   "output_tokens": 1906,
+   "tool_calls": 9,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-fill-form",
+   "attempt": 1,
+   "vars": {
+    "title": "Form Submission",
+    "desc": "Fill out the form with the following information: Name: \"Alex Johnson\", Email: \"alex.j@example.com\", Age: 28, Country: \"UK\", Comments: \"Looking forward to hearing from you!\", Subscribe to newsletter: Yes, Gender: \"other\". Then submit the form.",
+    "pid": 1700728
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 16972.9,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.006004830000000001,
+   "input_tokens": 99521,
+   "output_tokens": 1499,
+   "tool_calls": 7,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-fill-form",
+   "attempt": 2,
+   "vars": {
+    "title": "Form Submission",
+    "desc": "Fill out the form with the following information: Name: \"Alex Johnson\", Email: \"alex.j@example.com\", Age: 28, Country: \"UK\", Comments: \"Looking forward to hearing from you!\", Subscribe to newsletter: Yes, Gender: \"other\". Then submit the form.",
+    "pid": 1707616
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 19852.5,
+   "is_error": false,
+   "turns": 9,
+   "cost_usd": 0.0074670199999999996,
+   "input_tokens": 131240,
+   "output_tokens": 2049,
+   "tool_calls": 8,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 5
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-right-click-menu",
+   "attempt": 0,
+   "vars": {
+    "title": "Right-Click Menu Task",
+    "desc": "Right-click the text and select Cut.",
+    "pid": 1716684
+   },
+   "ok": false,
+   "detail": "cua denetimi: 0.0",
+   "ms": 25691.7,
+   "is_error": false,
+   "turns": 9,
+   "cost_usd": 0.0066488400000000005,
+   "input_tokens": 139194,
+   "output_tokens": 2670,
+   "tool_calls": 8,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-right-click-menu",
+   "attempt": 1,
+   "vars": {
+    "title": "Right-Click Menu Task",
+    "desc": "Right-click the text and select Cut.",
+    "pid": 1727601
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10569.6,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0033450600000000004,
+   "input_tokens": 57853,
+   "output_tokens": 657,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-right-click-menu",
+   "attempt": 2,
+   "vars": {
+    "title": "Right-Click Menu Task",
+    "desc": "Right-click the text and select Paste.",
+    "pid": 1734014
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 27293.3,
+   "is_error": false,
+   "turns": 11,
+   "cost_usd": 0.00816909,
+   "input_tokens": 198886,
+   "output_tokens": 3124,
+   "tool_calls": 10,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 8
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-select-dropdown",
+   "attempt": 0,
+   "vars": {
+    "title": "Select Dropdown Task",
+    "desc": "Select \"Grape\" from the dropdown.",
+    "pid": 1744488
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10635.0,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00412441,
+   "input_tokens": 69215,
+   "output_tokens": 614,
+   "tool_calls": 6,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-select-dropdown",
+   "attempt": 1,
+   "vars": {
+    "title": "Select Dropdown Task",
+    "desc": "Select \"Grape\" from the dropdown.",
+    "pid": 1750217
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9639.2,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0040060700000000005,
+   "input_tokens": 68518,
+   "output_tokens": 457,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-select-dropdown",
+   "attempt": 2,
+   "vars": {
+    "title": "Select Dropdown Task",
+    "desc": "Select \"Grape\" from the dropdown.",
+    "pid": 1756590
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9849.7,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00402233,
+   "input_tokens": 68583,
+   "output_tokens": 481,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-spreadsheet-cell",
+   "attempt": 0,
+   "vars": {
+    "title": "Spreadsheet Task",
+    "desc": "Enter \"Total Revenue\" into cell D4.",
+    "pid": 1763559
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10900.7,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0037814900000000006,
+   "input_tokens": 51559,
+   "output_tokens": 879,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-spreadsheet-cell",
+   "attempt": 1,
+   "vars": {
+    "title": "Spreadsheet Task",
+    "desc": "Enter \"Total Revenue\" into cell D4.",
+    "pid": 1770320
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10690.0,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0037398300000000004,
+   "input_tokens": 60709,
+   "output_tokens": 664,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-spreadsheet-cell",
+   "attempt": 2,
+   "vars": {
+    "title": "Spreadsheet Task",
+    "desc": "Enter \"150\" into cell B2.",
+    "pid": 1781813
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10052.3,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0035806600000000003,
+   "input_tokens": 50983,
+   "output_tokens": 604,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-toggle-switch",
+   "attempt": 0,
+   "vars": {
+    "title": "Toggle Switch Task",
+    "desc": "Turn on Notifications.",
+    "pid": 1790875
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9604.2,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00320162,
+   "input_tokens": 48571,
+   "output_tokens": 490,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-toggle-switch",
+   "attempt": 1,
+   "vars": {
+    "title": "Toggle Switch Task",
+    "desc": "Turn off Bluetooth.",
+    "pid": 1797471
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10596.9,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0033661500000000005,
+   "input_tokens": 58433,
+   "output_tokens": 558,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-toggle-switch",
+   "attempt": 2,
+   "vars": {
+    "title": "Toggle Switch Task",
+    "desc": "Enable WiFi.",
+    "pid": 1803714
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10938.2,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00336212,
+   "input_tokens": 49132,
+   "output_tokens": 731,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-typing-input",
+   "attempt": 0,
+   "vars": {
+    "title": "Typing Input Task",
+    "desc": "Type \"12345\" into the Code input field.",
+    "pid": 1810777
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9255.9,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0023928100000000004,
+   "input_tokens": 44377,
+   "output_tokens": 371,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-typing-input",
+   "attempt": 1,
+   "vars": {
+    "title": "Typing Input Task",
+    "desc": "Type \"Hello World\" into the Username input field.",
+    "pid": 1816912
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 8640.3,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0029524100000000004,
+   "input_tokens": 47147,
+   "output_tokens": 386,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-typing-input",
+   "attempt": 2,
+   "vars": {
+    "title": "Typing Input Task",
+    "desc": "Type \"The quick brown fox jumps over the lazy dog\" into the Text input field.",
+    "pid": 1821810
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9614.4,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0030538600000000003,
+   "input_tokens": 47190,
+   "output_tokens": 585,
+   "tool_calls": 4,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-video-player",
+   "attempt": 0,
+   "vars": {
+    "title": "Video Player Task",
+    "desc": "Play the video.",
+    "pid": 1825994
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9851.9,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00317088,
+   "input_tokens": 48060,
+   "output_tokens": 639,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-video-player",
+   "attempt": 1,
+   "vars": {
+    "title": "Video Player Task",
+    "desc": "Set the volume to 30%.",
+    "pid": 1831539
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9863.8,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0032286,
+   "input_tokens": 48117,
+   "output_tokens": 721,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__browser": 1,
+    "mcp__rival__apps": 2,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "cua-video-player",
+   "attempt": 2,
+   "vars": {
+    "title": "Video Player Task",
+    "desc": "Set the volume to 75%.",
+    "pid": 1839825
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10388.9,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0032410700000000004,
+   "input_tokens": 48124,
+   "output_tokens": 742,
+   "tool_calls": 5,
+   "tools": {
+    "mcp__rival__apps": 2,
+    "mcp__rival__browser": 1,
+    "mcp__rival__computer": 2
+   },
+   "user_disturbed": false
+  }
+ ],
+ "user_disturbed_runs": 1,
+ "agent_leak_runs": 0
+}

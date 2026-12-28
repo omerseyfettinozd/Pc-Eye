@@ -1,5 +1,90 @@
 # Kıyas tablosu
 
+## F13: yeni rakiplerle yeniden ölçüm (2026-12-29)
+
+Aynı makine, aynı model (claude-haiku-5-5), görev başına 3 koşu, seed 1229. Başarı uygulamanın gerçek
+durumundan denetlenir. Kullanıcının ekranına sızıntı bütün tamamlanan koşularda 0.
+
+### cua'nın kendi 13 temel görevi (ev sahibi rakip)
+
+Görev metni, sayfa ve denetim [trycua/cua](https://github.com/trycua/cua) `cua-bench-basic`ten (`3fa95509`).
+
+| Sistem | Başarı | Toplam süre | Medyan | Görev başı $ |
+| --- | --- | --- | --- | --- |
+| **pc-eye** (yeni) | **39/39** | **329 s** | **7.6 s** | **$0.0029** |
+| pc-eye (önceki sürüm, `10d3a37`) | 39/39 | 466 s | 8.6 s | $0.0049 |
+| cua-driver 0.87.0 | 38/39 | 555 s | 10.6 s | $0.0045 |
+| hypruse 0.17.1 | 38/39 | 604 s | 13.1 s | $0.0043 |
+| computer-use-linux 0.7.77 | 34/39 | 606 s | 11.8 s | $0.0113 |
+
+Aradaki bir pc-eye derlemesi 38/39 yaptı (`cua-toggle-switch`); kaybın nedeni olan ilk okuma hatası
+"yeni" sürümde düzeltildi. Üç rakip de sağ tık menüsünde koşu kaybetti; computer-use-linux
+sürükle-bırakta 0/3.
+
+### Masaüstü (kendi 20 görevimiz)
+
+| Sistem | Başarı | GUI (15 görev) | Arka plan (5 görev) | Toplam süre | Görev başı $ |
+| --- | --- | --- | --- | --- | --- |
+| **pc-eye** | **57/60** | 42/45 | 15/15 | 784 s | $0.0041 |
+| cua-driver 0.87.0 | 39/60 | 39/45 | 0/15 | 948 s | $0.0054 |
+<!-- F13-MASAUSTU-EK -->
+
+**pc-eye'nin kaybettikleri:** `hard-settings` 1/3 ve `hard-wizard` 2/3. İkisinde de tıklamanın sonucu
+uygulama oturmadan okunuyor, ajan yeniden tıklıyordu. Ölçümden sonra düzeltildi; düzeltilmiş sürümün
+koşusu ayrıca yazılır, bu satır değiştirilmez. cua-driver `hard-wizard`da 3/3 ile önde.
+Arka plan görevleri (çöken süreç, indirme, port, günlük, dinleyen PID) rakiplerde karşılığı olmayan
+araçlar ister; GUI sütunu daha adil kıyastır.
+
+| Görev | pc-eye | cua-driver |
+| --- | --- | --- |
+| crash-signal | 3/3  9.8s | 0/3  6.7s |
+| download-wait | 3/3  10.7s | 0/3  11.2s |
+| hard-cross-app | 3/3  7.5s | 3/3  11.7s |
+| hard-dolphin-move | 3/3  59.0s | 3/3  60.2s |
+| hard-kate-save-as | 3/3  14.7s | 3/3  29.3s |
+| hard-process-form | 3/3  10.4s | 0/3  10.4s |
+| hard-settings | 1/3  22.8s | 0/3  26.4s |
+| hard-web-long | 3/3  5.7s | 3/3  11.7s |
+| hard-web-validation | 3/3  10.5s | 3/3  12.0s |
+| hard-wizard | 2/3  18.4s | 3/3  22.2s |
+| live-youtube-play | 3/3  14.0s | 3/3  24.3s |
+| logs-journal | 3/3  9.4s | 0/3  7.8s |
+| ocr-canvas-read | 3/3  4.4s | 3/3  5.4s |
+| recipe-web-form | 3/3  7.0s | 3/3  13.9s |
+| terminal-read | 3/3  3.7s | 0/3  8.8s |
+| ui-click-button | 3/3  5.0s | 3/3  7.8s |
+| ui-form-fill | 3/3  12.5s | 3/3  15.7s |
+| web-form-fill | 3/3  7.7s | 3/3  12.9s |
+| web-table-read | 3/3  4.1s | 3/3  4.8s |
+| xray-port | 3/3  4.4s | 0/3  6.7s |
+
+### Web (24 görev)
+
+| Sistem | Başarı | Toplam süre | Medyan | Görev başı $ |
+| --- | --- | --- | --- | --- |
+| **Playwright MCP 0.0.88** | **72/72** | 913 s | 11.5 s | $0.0019 |
+| pc-eye (web profili + Firefox köprüsü) | 71/72 | **767 s** | **9.9 s** | **$0.0014** |
+| agent-browser 0.45.1 | 67/72 | 1105 s | 12.4 s | $0.0021 |
+
+pc-eye'nin eksik koşusu `web-console-network`: tarayıcı köprüsü bağlanmadı (kurulum hatası, ajan hiç
+başlamadı). agent-browser: `web-cross-frame` 0/3, `web-drag-drop` 1/3. Playwright MCP'nin medyanda daha
+hızlı olduğu görevler: ext-hover, ext-js-confirm, ext-table, web-dialog-accept, web-forms-extra,
+web-snapshot-scope, web-upload.
+
+### Koşullar ve sınırlar
+
+- Rakipler `evals/rival_sandbox.py` ile kum havuzunda koştu: ev klasörü, ağ, sistem günlüğü ve
+  `/dev/uinput` kapalı. Uinput kullanıcının gerçek imlecini oynatırdı; computer-use-linux'un koordinat
+  tıklaması bu yüzden çalışmadı ve sonucu olduğundan düşük olabilir.
+- cua-driver genel wlroots yolunda, ön plan kipinde koştu; Hyprland eklentisi kurulmadı. Bu yolda
+  erişilebilirlik ağacı olmayan pencereyi (kitty) listede görmedi: `terminal-read` 0/3 bundandır.
+- Süreler paralel koşularda ölçüldü; model servisinin hızı da değişir. Küçük farklar gürültü sayılmalı.
+- İlk masaüstü turu geçersiz sayıldı ve kullanılmadı: bir görevin penceresi sonrakine sızıyordu, eş
+  zamanlı oturumlar aynı izleme klasörünü paylaşıyordu. İkisi de düzeltilip tur baştan koşuldu.
+- OSWorld Calc koşulmadı.
+
+Kaynak dosyalar: `evals/results/20261229-*-f13{c,g,h,w}-*-agent.json`.
+
 ## F10: dış rakip kıyası (2026-11-15)
 
 Aynı makine, aynı model (claude-haiku-5-5), aynı 20 görev × 3 tekrar, rastgele değerler; başarı

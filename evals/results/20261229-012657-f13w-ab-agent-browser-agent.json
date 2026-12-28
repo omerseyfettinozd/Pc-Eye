@@ -1,0 +1,2398 @@
+{
+ "tier": "agent",
+ "started": "20261229-012657-f13w-ab-agent-browser",
+ "seed": 1229,
+ "model": "claude-haiku-5-5",
+ "pceye_version": "0.3.0",
+ "git_commit": "10d3a37",
+ "summary": {
+  "tasks": [
+   {
+    "task": "ext-add-remove",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 7686.7,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 21244,
+    "median_output_tokens": 346,
+    "cost_usd": 0.004
+   },
+   {
+    "task": "ext-drag",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9183.1,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 29003,
+    "median_output_tokens": 618,
+    "cost_usd": 0.0053
+   },
+   {
+    "task": "ext-dynamic-controls",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10617.0,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 29114,
+    "median_output_tokens": 487,
+    "cost_usd": 0.0045
+   },
+   {
+    "task": "ext-dynamic-loading",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 11063.6,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 21337,
+    "median_output_tokens": 278,
+    "cost_usd": 0.004
+   },
+   {
+    "task": "ext-hover",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 16720.5,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 50075,
+    "median_output_tokens": 1243,
+    "cost_usd": 0.0081
+   },
+   {
+    "task": "ext-js-confirm",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 8473.8,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 21612,
+    "median_output_tokens": 395,
+    "cost_usd": 0.0049
+   },
+   {
+    "task": "ext-js-prompt",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 13130.9,
+    "median_turns": 7,
+    "median_tool_calls": 6,
+    "median_input_tokens": 56195,
+    "median_output_tokens": 1132,
+    "cost_usd": 0.0074
+   },
+   {
+    "task": "ext-large",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 15462.4,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 32536,
+    "median_output_tokens": 938,
+    "cost_usd": 0.0064
+   },
+   {
+    "task": "ext-nested-frames",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 6648.4,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 13785,
+    "median_output_tokens": 235,
+    "cost_usd": 0.0034
+   },
+   {
+    "task": "ext-table",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9689.7,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 15951,
+    "median_output_tokens": 144,
+    "cost_usd": 0.0046
+   },
+   {
+    "task": "ext-upload",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 16461.2,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 21450,
+    "median_output_tokens": 452,
+    "cost_usd": 0.0044
+   },
+   {
+    "task": "hard-web-long",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10369.9,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 21773,
+    "median_output_tokens": 277,
+    "cost_usd": 0.0081
+   },
+   {
+    "task": "hard-web-validation",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 45233.6,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 29158,
+    "median_output_tokens": 696,
+    "cost_usd": 0.0054
+   },
+   {
+    "task": "web-console-network",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 13917.0,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 22616,
+    "median_output_tokens": 430,
+    "cost_usd": 0.0046
+   },
+   {
+    "task": "web-cross-frame",
+    "runs": 3,
+    "passed": 0,
+    "setup_errors": 0,
+    "median_ms": 34752.9,
+    "median_turns": 10,
+    "median_tool_calls": 9,
+    "median_input_tokens": 88061,
+    "median_output_tokens": 2768,
+    "cost_usd": 0.011
+   },
+   {
+    "task": "web-dialog-accept",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 18224.8,
+    "median_turns": 5,
+    "median_tool_calls": 4,
+    "median_input_tokens": 43197,
+    "median_output_tokens": 804,
+    "cost_usd": 0.0074
+   },
+   {
+    "task": "web-dialog-policy",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 12081.4,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 34547,
+    "median_output_tokens": 680,
+    "cost_usd": 0.0067
+   },
+   {
+    "task": "web-drag-drop",
+    "runs": 3,
+    "passed": 1,
+    "setup_errors": 0,
+    "median_ms": 43077.7,
+    "median_turns": 13,
+    "median_tool_calls": 12,
+    "median_input_tokens": 158688,
+    "median_output_tokens": 4314,
+    "cost_usd": 0.018
+   },
+   {
+    "task": "web-form-fill",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 14656.7,
+    "median_turns": 5,
+    "median_tool_calls": 4,
+    "median_input_tokens": 37827,
+    "median_output_tokens": 724,
+    "cost_usd": 0.0054
+   },
+   {
+    "task": "web-forms-extra",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 16872.5,
+    "median_turns": 8,
+    "median_tool_calls": 7,
+    "median_input_tokens": 77274,
+    "median_output_tokens": 1714,
+    "cost_usd": 0.0106
+   },
+   {
+    "task": "web-snapshot-scope",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10872.0,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 24099,
+    "median_output_tokens": 608,
+    "cost_usd": 0.0053
+   },
+   {
+    "task": "web-table-read",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 6282.2,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 14072,
+    "median_output_tokens": 252,
+    "cost_usd": 0.0036
+   },
+   {
+    "task": "web-upload-large",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 7266.8,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 31177,
+    "median_output_tokens": 526,
+    "cost_usd": 0.0051
+   },
+   {
+    "task": "web-upload",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10690.6,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 22839,
+    "median_output_tokens": 434,
+    "cost_usd": 0.0046
+   }
+  ],
+  "pass_rate": 0.931,
+  "total_cost_usd": 0.1528
+ },
+ "session": "f13w-ab",
+ "toolset": "agent-browser",
+ "browser": "atspi",
+ "runs": [
+  {
+   "task": "ext-add-remove",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/add_remove_elements/",
+    "url": "http://127.0.0.1:39961/add_remove_elements/index.html",
+    "pid": 700098,
+    "word": "NPCTFW",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-add-remove-0/not-FRW4.txt",
+    "upload_name": "not-FRW4.txt"
+   },
+   "ok": true,
+   "detail": "cevap='3'",
+   "ms": 8573.2,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0013401700000000003,
+   "input_tokens": 21245,
+   "output_tokens": 346,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-add-remove",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/add_remove_elements/",
+    "url": "http://127.0.0.1:46583/add_remove_elements/index.html",
+    "pid": 706750,
+    "word": "PGEXPP",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-add-remove-1/not-XXVY.txt",
+    "upload_name": "not-XXVY.txt"
+   },
+   "ok": true,
+   "detail": "cevap='3'",
+   "ms": 6930.8,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0013240600000000002,
+   "input_tokens": 21241,
+   "output_tokens": 315,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-add-remove",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/add_remove_elements/",
+    "url": "http://127.0.0.1:39249/add_remove_elements/index.html",
+    "pid": 712916,
+    "word": "XYFPFC",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-add-remove-2/not-CVFT.txt",
+    "upload_name": "not-CVFT.txt"
+   },
+   "ok": true,
+   "detail": "cevap='3'",
+   "ms": 7686.7,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0013534700000000003,
+   "input_tokens": 21244,
+   "output_tokens": 373,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-drag",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/drag_and_drop",
+    "url": "http://127.0.0.1:39591/drag_and_drop.html",
+    "pid": 719085,
+    "word": "G236XM",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-drag-0/not-A87X.txt",
+    "upload_name": "not-A87X.txt"
+   },
+   "ok": true,
+   "detail": "cevap='B'",
+   "ms": 12440.4,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.0020715100000000004,
+   "input_tokens": 45687,
+   "output_tokens": 957,
+   "tool_calls": 6,
+   "tools": {
+    "Bash": 6
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1169,
+      "y": 955
+     },
+     {
+      "x": 0,
+      "y": 283
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "ext-drag",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/drag_and_drop",
+    "url": "http://127.0.0.1:36029/drag_and_drop.html",
+    "pid": 727103,
+    "word": "7T4GY7",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-drag-1/not-6PXU.txt",
+    "upload_name": "not-6PXU.txt"
+   },
+   "ok": true,
+   "detail": "cevap='B'",
+   "ms": 9183.1,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00161701,
+   "input_tokens": 29003,
+   "output_tokens": 618,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1159,
+      "y": 0
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "ext-drag",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/drag_and_drop",
+    "url": "http://127.0.0.1:38365/drag_and_drop.html",
+    "pid": 733532,
+    "word": "XDE7VU",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-drag-2/not-R27T.txt",
+    "upload_name": "not-R27T.txt"
+   },
+   "ok": true,
+   "detail": "cevap='B'",
+   "ms": 8906.8,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00158,
+   "input_tokens": 28967,
+   "output_tokens": 558,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-dynamic-controls",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/dynamic_controls",
+    "url": "http://127.0.0.1:43015/dynamic_controls.html",
+    "pid": 739847,
+    "word": "E6VJ3G",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-dynamic-controls-0/not-YDGJ.txt",
+    "upload_name": "not-YDGJ.txt"
+   },
+   "ok": true,
+   "detail": "cevap=\"It's gone!\"",
+   "ms": 9704.2,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0013480900000000001,
+   "input_tokens": 21502,
+   "output_tokens": 294,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-dynamic-controls",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/dynamic_controls",
+    "url": "http://127.0.0.1:37171/dynamic_controls.html",
+    "pid": 746064,
+    "word": "U2GCHA",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-dynamic-controls-1/not-CTRW.txt",
+    "upload_name": "not-CTRW.txt"
+   },
+   "ok": true,
+   "detail": "cevap=\"It's gone!\"",
+   "ms": 10617.0,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00157181,
+   "input_tokens": 29114,
+   "output_tokens": 487,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-dynamic-controls",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/dynamic_controls",
+    "url": "http://127.0.0.1:36971/dynamic_controls.html",
+    "pid": 752585,
+    "word": "XJJ8CU",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-dynamic-controls-2/not-DG7U.txt",
+    "upload_name": "not-DG7U.txt"
+   },
+   "ok": true,
+   "detail": "cevap=\"It's gone!\"",
+   "ms": 10929.4,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0016282900000000001,
+   "input_tokens": 29312,
+   "output_tokens": 520,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-dynamic-loading",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/dynamic_loading/2",
+    "url": "http://127.0.0.1:37399/dynamic_loading/2.html",
+    "pid": 759442,
+    "word": "CGTJXT",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-dynamic-loading-0/not-CY8G.txt",
+    "upload_name": "not-CY8G.txt"
+   },
+   "ok": true,
+   "detail": "cevap='Hello World!'",
+   "ms": 11063.6,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00132744,
+   "input_tokens": 21231,
+   "output_tokens": 325,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-dynamic-loading",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/dynamic_loading/2",
+    "url": "http://127.0.0.1:42531/dynamic_loading/2.html",
+    "pid": 765935,
+    "word": "HTVUM6",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-dynamic-loading-1/not-V9TJ.txt",
+    "upload_name": "not-V9TJ.txt"
+   },
+   "ok": true,
+   "detail": "cevap='Hello World!'",
+   "ms": 10777.2,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00132334,
+   "input_tokens": 21343,
+   "output_tokens": 272,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-dynamic-loading",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/dynamic_loading/2",
+    "url": "http://127.0.0.1:35009/dynamic_loading/2.html",
+    "pid": 772272,
+    "word": "LVY49C",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-dynamic-loading-2/not-VMRY.txt",
+    "upload_name": "not-VMRY.txt"
+   },
+   "ok": true,
+   "detail": "cevap='Hello World!'",
+   "ms": 12747.1,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0013251399999999998,
+   "input_tokens": 21337,
+   "output_tokens": 278,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-hover",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/hovers",
+    "url": "http://127.0.0.1:39809/hovers.html",
+    "pid": 778767,
+    "word": "FRRC7M",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-hover-0/not-NCWT.txt",
+    "upload_name": "not-NCWT.txt"
+   },
+   "ok": true,
+   "detail": "cevap='name: user2'",
+   "ms": 16720.5,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00288661,
+   "input_tokens": 61408,
+   "output_tokens": 1243,
+   "tool_calls": 6,
+   "tools": {
+    "Bash": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-hover",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/hovers",
+    "url": "http://127.0.0.1:34145/hovers.html",
+    "pid": 789522,
+    "word": "9L7EU4",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-hover-1/not-9V3C.txt",
+    "upload_name": "not-9V3C.txt"
+   },
+   "ok": true,
+   "detail": "cevap='name: user2'",
+   "ms": 15146.5,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0025323700000000004,
+   "input_tokens": 49712,
+   "output_tokens": 1202,
+   "tool_calls": 5,
+   "tools": {
+    "Bash": 5
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-hover",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/hovers",
+    "url": "http://127.0.0.1:34083/hovers.html",
+    "pid": 800338,
+    "word": "WU66VT",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-hover-2/not-9X7V.txt",
+    "upload_name": "not-9X7V.txt"
+   },
+   "ok": true,
+   "detail": "cevap='name: user2'",
+   "ms": 18978.3,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00269477,
+   "input_tokens": 50075,
+   "output_tokens": 1374,
+   "tool_calls": 5,
+   "tools": {
+    "Bash": 5
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-js-confirm",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/javascript_alerts",
+    "url": "http://127.0.0.1:42369/javascript_alerts.html",
+    "pid": 810116,
+    "word": "TYX36U",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-js-confirm-0/not-GRUF.txt",
+    "upload_name": "not-GRUF.txt"
+   },
+   "ok": true,
+   "detail": "cevap='You clicked: Ok'",
+   "ms": 8473.8,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00142398,
+   "input_tokens": 21605,
+   "output_tokens": 389,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-js-confirm",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/javascript_alerts",
+    "url": "http://127.0.0.1:46367/javascript_alerts.html",
+    "pid": 816320,
+    "word": "K9PLRY",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-js-confirm-1/not-PVNT.txt",
+    "upload_name": "not-PVNT.txt"
+   },
+   "ok": true,
+   "detail": "cevap='You clicked: Ok'",
+   "ms": 6575.6,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0014274300000000001,
+   "input_tokens": 21612,
+   "output_tokens": 395,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-js-confirm",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/javascript_alerts",
+    "url": "http://127.0.0.1:42335/javascript_alerts.html",
+    "pid": 822202,
+    "word": "APKJLP",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-js-confirm-2/not-6WR8.txt",
+    "upload_name": "not-6WR8.txt"
+   },
+   "ok": true,
+   "detail": "cevap='You clicked: Ok'",
+   "ms": 12440.3,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00201883,
+   "input_tokens": 38021,
+   "output_tokens": 924,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-js-prompt",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/javascript_alerts",
+    "url": "http://127.0.0.1:45459/javascript_alerts.html",
+    "pid": 831586,
+    "word": "9RFDFM",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-js-prompt-0/not-LGN4.txt",
+    "upload_name": "not-LGN4.txt"
+   },
+   "ok": true,
+   "detail": "cevap='You entered: 9RFDFM'",
+   "ms": 13130.9,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00247887,
+   "input_tokens": 56166,
+   "output_tokens": 1132,
+   "tool_calls": 6,
+   "tools": {
+    "Bash": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-js-prompt",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/javascript_alerts",
+    "url": "http://127.0.0.1:44451/javascript_alerts.html",
+    "pid": 841185,
+    "word": "YXY4MP",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-js-prompt-1/not-XE3X.txt",
+    "upload_name": "not-XE3X.txt"
+   },
+   "ok": true,
+   "detail": "cevap='You entered: YXY4MP'",
+   "ms": 14787.8,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00255426,
+   "input_tokens": 56195,
+   "output_tokens": 1267,
+   "tool_calls": 6,
+   "tools": {
+    "Bash": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-js-prompt",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/javascript_alerts",
+    "url": "http://127.0.0.1:34087/javascript_alerts.html",
+    "pid": 849879,
+    "word": "A3PGAU",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-js-prompt-2/not-WFTY.txt",
+    "upload_name": "not-WFTY.txt"
+   },
+   "ok": true,
+   "detail": "cevap='You entered: A3PGAU'",
+   "ms": 13125.0,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.0023782600000000005,
+   "input_tokens": 56197,
+   "output_tokens": 937,
+   "tool_calls": 6,
+   "tools": {
+    "Bash": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-large",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/large",
+    "url": "http://127.0.0.1:33565/large.html",
+    "pid": 860062,
+    "word": "Y7HHKR",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-large-0/not-T3NG.txt",
+    "upload_name": "not-T3NG.txt"
+   },
+   "ok": true,
+   "detail": "cevap='37.12'",
+   "ms": 15008.4,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00201473,
+   "input_tokens": 32235,
+   "output_tokens": 946,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-large",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/large",
+    "url": "http://127.0.0.1:36925/large.html",
+    "pid": 867758,
+    "word": "W64J4M",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-large-1/not-HGGV.txt",
+    "upload_name": "not-HGGV.txt"
+   },
+   "ok": true,
+   "detail": "cevap='37.12'",
+   "ms": 16315.9,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00207169,
+   "input_tokens": 32536,
+   "output_tokens": 938,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-large",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/large",
+    "url": "http://127.0.0.1:37887/large.html",
+    "pid": 879120,
+    "word": "A2PAU4",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-large-2/not-LYX9.txt",
+    "upload_name": "not-LYX9.txt"
+   },
+   "ok": true,
+   "detail": "cevap='37.12'",
+   "ms": 15462.4,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00233615,
+   "input_tokens": 43249,
+   "output_tokens": 916,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-nested-frames",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/nested_frames",
+    "url": "http://127.0.0.1:36745/nested_frames.html",
+    "pid": 887542,
+    "word": "3RYENG",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-nested-frames-0/not-YRNG.txt",
+    "upload_name": "not-YRNG.txt"
+   },
+   "ok": true,
+   "detail": "cevap='BOTTOM'",
+   "ms": 9376.8,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.001147,
+   "input_tokens": 13785,
+   "output_tokens": 254,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-nested-frames",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/nested_frames",
+    "url": "http://127.0.0.1:36519/nested_frames.html",
+    "pid": 896658,
+    "word": "JJ3KW3",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-nested-frames-1/not-DWRX.txt",
+    "upload_name": "not-DWRX.txt"
+   },
+   "ok": true,
+   "detail": "cevap='BOTTOM'",
+   "ms": 6648.4,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0010884999999999998,
+   "input_tokens": 13785,
+   "output_tokens": 137,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-nested-frames",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/nested_frames",
+    "url": "http://127.0.0.1:36623/nested_frames.html",
+    "pid": 904073,
+    "word": "62H74J",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-nested-frames-2/not-6279.txt",
+    "upload_name": "not-6279.txt"
+   },
+   "ok": true,
+   "detail": "cevap='BOTTOM'",
+   "ms": 6001.5,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0011374999999999998,
+   "input_tokens": 13785,
+   "output_tokens": 235,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-table",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/tables",
+    "url": "http://127.0.0.1:44957/tables.html",
+    "pid": 912812,
+    "word": "3PER8J",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-table-0/not-3KPH.txt",
+    "upload_name": "not-3KPH.txt"
+   },
+   "ok": true,
+   "detail": "cevap='$50.00'",
+   "ms": 9689.7,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00152815,
+   "input_tokens": 15951,
+   "output_tokens": 148,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-table",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/tables",
+    "url": "http://127.0.0.1:44757/tables.html",
+    "pid": 917566,
+    "word": "4487TR",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-table-1/not-XTTP.txt",
+    "upload_name": "not-XTTP.txt"
+   },
+   "ok": true,
+   "detail": "cevap='$50.00'",
+   "ms": 6638.0,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00152615,
+   "input_tokens": 15951,
+   "output_tokens": 144,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1159,
+      "y": 0
+     },
+     {
+      "x": 2455,
+      "y": 0
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "ext-table",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/tables",
+    "url": "http://127.0.0.1:40733/tables.html",
+    "pid": 924966,
+    "word": "KRDYGU",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-table-2/not-XYHC.txt",
+    "upload_name": "not-XYHC.txt"
+   },
+   "ok": true,
+   "detail": "cevap='$50.00'",
+   "ms": 10649.4,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00152615,
+   "input_tokens": 15951,
+   "output_tokens": 144,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 2469,
+      "y": 0
+     },
+     {
+      "x": 196,
+      "y": 0
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "ext-upload",
+   "attempt": 0,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/upload",
+    "url": "http://127.0.0.1:45149/upload.html",
+    "pid": 930680,
+    "word": "URYUHC",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-upload-0/not-CPVP.txt",
+    "upload_name": "not-CPVP.txt"
+   },
+   "ok": true,
+   "detail": "cevap='File Uploaded!'",
+   "ms": 16343.0,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00140964,
+   "input_tokens": 21448,
+   "output_tokens": 452,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-upload",
+   "attempt": 1,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/upload",
+    "url": "http://127.0.0.1:35087/upload.html",
+    "pid": 939046,
+    "word": "T2UC7M",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-upload-1/not-AY7V.txt",
+    "upload_name": "not-AY7V.txt"
+   },
+   "ok": true,
+   "detail": "cevap='File Uploaded!'",
+   "ms": 16461.2,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00154414,
+   "input_tokens": 29254,
+   "output_tokens": 449,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ext-upload",
+   "attempt": 2,
+   "vars": {
+    "title": "https://the-internet.herokuapp.com/upload",
+    "url": "http://127.0.0.1:40325/upload.html",
+    "pid": 947022,
+    "word": "XXND3G",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/ext-upload-2/not-YL3H.txt",
+    "upload_name": "not-YL3H.txt"
+   },
+   "ok": true,
+   "detail": "cevap='File Uploaded!'",
+   "ms": 17714.1,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00142154,
+   "input_tokens": 21450,
+   "output_tokens": 475,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-long",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Stok 7JN3",
+    "pid": 955249,
+    "code": "DY-8143",
+    "stock": "583"
+   },
+   "ok": true,
+   "detail": "cevap='583'",
+   "ms": 19076.1,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0026043000000000004,
+   "input_tokens": 20715,
+   "output_tokens": 389,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-long",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Stok C4DR",
+    "pid": 963027,
+    "code": "MK-2308",
+    "stock": "654"
+   },
+   "ok": true,
+   "detail": "cevap='654'",
+   "ms": 9642.2,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0027440900000000002,
+   "input_tokens": 21773,
+   "output_tokens": 245,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-long",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Stok GXDD",
+    "pid": 968804,
+    "code": "ME-9589",
+    "stock": "562"
+   },
+   "ok": true,
+   "detail": "cevap='562'",
+   "ms": 10369.9,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00276009,
+   "input_tokens": 21773,
+   "output_tokens": 277,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-validation",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval İletişim 8WK9",
+    "pid": 976069,
+    "phone_pretty": "0522 155 86 25",
+    "phone": "5221558625",
+    "email": "naz90@ornek.com"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 45233.6,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00201794,
+   "input_tokens": 37362,
+   "output_tokens": 1000,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-validation",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval İletişim A3GV",
+    "pid": 993413,
+    "phone_pretty": "0517 152 09 41",
+    "phone": "5171520941",
+    "email": "ece10@ornek.com"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 17492.8,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0016964600000000003,
+   "input_tokens": 29153,
+   "output_tokens": 696,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-validation",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval İletişim HXKA",
+    "pid": 999548,
+    "phone_pretty": "0543 388 42 57",
+    "phone": "5433884257",
+    "email": "can90@ornek.com"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 50136.8,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0016722299999999998,
+   "input_tokens": 29158,
+   "output_tokens": 652,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-console-network",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor FAE8",
+    "pid": 1018512,
+    "errtoken": "M7CEFY",
+    "inner": "İç düğme VVPW",
+    "pin": "111662",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-console-network-0/belge-V2C6.txt",
+    "upload_name": "belge-V2C6.txt",
+    "upload_content": "içerik ELDKUAJP",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-console-network-0/buyuk-EKDY.bin",
+    "big_name": "buyuk-EKDY.bin",
+    "big_size": 2410558
+   },
+   "ok": true,
+   "detail": "cevap='M7CEFY hatası'",
+   "ms": 13917.0,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00151197,
+   "input_tokens": 22616,
+   "output_tokens": 430,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-console-network",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor KL48",
+    "pid": 1027370,
+    "errtoken": "P4YTCN",
+    "inner": "İç düğme DHYW",
+    "pin": "476957",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-console-network-1/belge-CR6M.txt",
+    "upload_name": "belge-CR6M.txt",
+    "upload_content": "içerik 4UKHJDKF",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-console-network-1/buyuk-6PYP.bin",
+    "big_name": "buyuk-6PYP.bin",
+    "big_size": 2501733
+   },
+   "ok": true,
+   "detail": "cevap='P4YTCN hatası'",
+   "ms": 17688.8,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0015671500000000002,
+   "input_tokens": 22640,
+   "output_tokens": 530,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-console-network",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor 9TMK",
+    "pid": 1035365,
+    "errtoken": "P728AH",
+    "inner": "İç düğme LM8A",
+    "pin": "845695",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-console-network-2/belge-KTTR.txt",
+    "upload_name": "belge-KTTR.txt",
+    "upload_content": "içerik HGGMCU6E",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-console-network-2/buyuk-76J2.bin",
+    "big_name": "buyuk-76J2.bin",
+    "big_size": 2574747
+   },
+   "ok": true,
+   "detail": "cevap='P728AH hatası'",
+   "ms": 11056.1,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00149609,
+   "input_tokens": 22616,
+   "output_tokens": 399,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-cross-frame",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Çerçeve GMP8",
+    "pid": 1041431,
+    "code": "KUPON-VGFD3"
+   },
+   "ok": false,
+   "detail": "uygulama çıktısı yok",
+   "ms": 22715.7,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.00272723,
+   "input_tokens": 54018,
+   "output_tokens": 1943,
+   "tool_calls": 7,
+   "tools": {
+    "Bash": 7
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-cross-frame",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Çerçeve 84CT",
+    "pid": 1053895,
+    "code": "KUPON-P8KL9"
+   },
+   "ok": false,
+   "detail": "uygulama çıktısı yok",
+   "ms": 44584.8,
+   "is_error": false,
+   "turns": 11,
+   "cost_usd": 0.004310120000000001,
+   "input_tokens": 101146,
+   "output_tokens": 3127,
+   "tool_calls": 10,
+   "tools": {
+    "Bash": 10
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-cross-frame",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Çerçeve WUEG",
+    "pid": 1068812,
+    "code": "KUPON-8MGNF"
+   },
+   "ok": false,
+   "detail": "uygulama çıktısı yok",
+   "ms": 34752.9,
+   "is_error": false,
+   "turns": 10,
+   "cost_usd": 0.0039310000000000005,
+   "input_tokens": 88061,
+   "output_tokens": 2768,
+   "tool_calls": 9,
+   "tools": {
+    "Bash": 9
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 196,
+      "y": 0
+     },
+     {
+      "x": 1473,
+      "y": 152
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-dialog-accept",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor VT4M",
+    "pid": 1080877,
+    "errtoken": "MDPMN9",
+    "inner": "İç düğme YMDU",
+    "pin": "417168",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-accept-0/belge-UYGY.txt",
+    "upload_name": "belge-UYGY.txt",
+    "upload_content": "içerik 98W7EFEX",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-accept-0/buyuk-6GET.bin",
+    "big_name": "buyuk-6GET.bin",
+    "big_size": 2545769
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 18224.8,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00250678,
+   "input_tokens": 43197,
+   "output_tokens": 846,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-dialog-accept",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor PYMW",
+    "pid": 1089648,
+    "errtoken": "9DN34G",
+    "inner": "İç düğme 8XE4",
+    "pin": "698063",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-accept-1/belge-8R8U.txt",
+    "upload_name": "belge-8R8U.txt",
+    "upload_content": "içerik AUAPKX7E",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-accept-1/buyuk-8C2L.bin",
+    "big_name": "buyuk-8C2L.bin",
+    "big_size": 2542662
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 21044.3,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00243348,
+   "input_tokens": 43172,
+   "output_tokens": 717,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-dialog-accept",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor 4ARP",
+    "pid": 1100073,
+    "errtoken": "HX2FAA",
+    "inner": "İç düğme P9XM",
+    "pin": "678286",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-accept-2/belge-YPPV.txt",
+    "upload_name": "belge-YPPV.txt",
+    "upload_content": "içerik 2K98FEP2",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-accept-2/buyuk-72RY.bin",
+    "big_name": "buyuk-72RY.bin",
+    "big_size": 2528394
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 16241.7,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00248524,
+   "input_tokens": 43200,
+   "output_tokens": 804,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-dialog-policy",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor XKYE",
+    "pid": 1107470,
+    "errtoken": "FVT2GT",
+    "inner": "İç düğme FPDF",
+    "pin": "380217",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-policy-0/belge-2U7R.txt",
+    "upload_name": "belge-2U7R.txt",
+    "upload_content": "içerik HPMFRNUE",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-policy-0/buyuk-NKLV.bin",
+    "big_name": "buyuk-NKLV.bin",
+    "big_size": 2461455
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 12081.4,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00210772,
+   "input_tokens": 32832,
+   "output_tokens": 680,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-dialog-policy",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor LRYL",
+    "pid": 1115768,
+    "errtoken": "G3R472",
+    "inner": "İç düğme THV4",
+    "pin": "359237",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-policy-1/belge-DXUA.txt",
+    "upload_name": "belge-DXUA.txt",
+    "upload_content": "içerik 97LJEEAU",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-policy-1/buyuk-VYLE.bin",
+    "big_name": "buyuk-VYLE.bin",
+    "big_size": 2436155
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 15756.1,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00232534,
+   "input_tokens": 50483,
+   "output_tokens": 809,
+   "tool_calls": 5,
+   "tools": {
+    "Bash": 5
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-dialog-policy",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor 9N7J",
+    "pid": 1128425,
+    "errtoken": "7FK2TR",
+    "inner": "İç düğme YHJV",
+    "pin": "499849",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-policy-2/belge-TJ7E.txt",
+    "upload_name": "belge-TJ7E.txt",
+    "upload_content": "içerik 7KDA3U29",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-dialog-policy-2/buyuk-R3M2.bin",
+    "big_name": "buyuk-R3M2.bin",
+    "big_size": 2471336
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10626.6,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00223641,
+   "input_tokens": 34547,
+   "output_tokens": 593,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-drag-drop",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor 6NAM",
+    "pid": 1136177,
+    "errtoken": "PJGK3N",
+    "inner": "İç düğme N8AW",
+    "pin": "956997",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-drag-drop-0/belge-DANY.txt",
+    "upload_name": "belge-DANY.txt",
+    "upload_content": "içerik 6TYRET4E",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-drag-drop-0/buyuk-P6F9.bin",
+    "big_name": "buyuk-P6F9.bin",
+    "big_size": 2500072
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 43077.7,
+   "is_error": false,
+   "turns": 13,
+   "cost_usd": 0.006540550000000001,
+   "input_tokens": 158688,
+   "output_tokens": 4314,
+   "tool_calls": 12,
+   "tools": {
+    "Bash": 12
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-drag-drop",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor GGK6",
+    "pid": 1159976,
+    "errtoken": "PMDRL3",
+    "inner": "İç düğme F7T8",
+    "pin": "987134",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-drag-drop-1/belge-7726.txt",
+    "upload_name": "belge-7726.txt",
+    "upload_content": "içerik 63J2PR94",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-drag-drop-1/buyuk-78ME.bin",
+    "big_name": "buyuk-78ME.bin",
+    "big_size": 2489750
+   },
+   "ok": false,
+   "detail": "uygulama çıktısı yok",
+   "ms": 52839.1,
+   "is_error": false,
+   "turns": 20,
+   "cost_usd": 0.007719769999999999,
+   "input_tokens": 230081,
+   "output_tokens": 4919,
+   "tool_calls": 19,
+   "tools": {
+    "Bash": 19
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-drag-drop",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor LUHU",
+    "pid": 1179534,
+    "errtoken": "9YYARU",
+    "inner": "İç düğme WMAU",
+    "pin": "328035",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-drag-drop-2/belge-K29L.txt",
+    "upload_name": "belge-K29L.txt",
+    "upload_content": "içerik DAKEE342",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-drag-drop-2/buyuk-HDRT.bin",
+    "big_name": "buyuk-HDRT.bin",
+    "big_size": 2507561
+   },
+   "ok": false,
+   "detail": "uygulama çıktısı yok",
+   "ms": 26314.3,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.0037778100000000004,
+   "input_tokens": 79938,
+   "output_tokens": 2165,
+   "tool_calls": 7,
+   "tools": {
+    "Bash": 7
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-form-fill",
+   "attempt": 0,
+   "vars": {
+    "name": "Şükrü Şahin",
+    "city": "Şanlıurfa",
+    "default_city": "Ankara",
+    "title": "Eval Web Form 3YG6",
+    "pid": 1201837
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 20028.1,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0019053800000000004,
+   "input_tokens": 37854,
+   "output_tokens": 724,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1473,
+      "y": 152
+     },
+     {
+      "x": 1910,
+      "y": 1051
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-form-fill",
+   "attempt": 1,
+   "vars": {
+    "name": "Şükrü Doğru",
+    "city": "Şanlıurfa",
+    "default_city": "İzmir",
+    "title": "Eval Web Form CWLU",
+    "pid": 1223419
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 11465.5,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0015955300000000002,
+   "input_tokens": 29411,
+   "output_tokens": 462,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-form-fill",
+   "attempt": 2,
+   "vars": {
+    "name": "Gülşen Şahin",
+    "city": "Muğla",
+    "default_city": "Şanlıurfa",
+    "title": "Eval Web Form RR8N",
+    "pid": 1236894
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 14656.7,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0019176500000000001,
+   "input_tokens": 37827,
+   "output_tokens": 743,
+   "tool_calls": 4,
+   "tools": {
+    "Bash": 4
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1910,
+      "y": 1051
+     },
+     {
+      "x": 1836,
+      "y": 821
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-forms-extra",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor YD9T",
+    "pid": 1249165,
+    "errtoken": "CN3423",
+    "inner": "İç düğme TK74",
+    "pin": "294856",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-forms-extra-0/belge-6L8G.txt",
+    "upload_name": "belge-6L8G.txt",
+    "upload_content": "içerik 4MRPCJWA",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-forms-extra-0/buyuk-XV8X.bin",
+    "big_name": "buyuk-XV8X.bin",
+    "big_size": 2561532
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 16760.1,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.0034505399999999998,
+   "input_tokens": 76088,
+   "output_tokens": 1714,
+   "tool_calls": 7,
+   "tools": {
+    "Bash": 7
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-forms-extra",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor H4UL",
+    "pid": 1255355,
+    "errtoken": "PVR4M4",
+    "inner": "İç düğme YPJ6",
+    "pin": "640961",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-forms-extra-1/belge-LVJG.txt",
+    "upload_name": "belge-LVJG.txt",
+    "upload_content": "içerik WKX3CH9D",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-forms-extra-1/buyuk-7XMD.bin",
+    "big_name": "buyuk-7XMD.bin",
+    "big_size": 2508748
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 21591.5,
+   "is_error": false,
+   "turns": 9,
+   "cost_usd": 0.0038111000000000004,
+   "input_tokens": 78007,
+   "output_tokens": 2426,
+   "tool_calls": 8,
+   "tools": {
+    "Bash": 8
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1836,
+      "y": 821
+     },
+     {
+      "x": 2231,
+      "y": 1108
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-forms-extra",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor 9U94",
+    "pid": 1261007,
+    "errtoken": "A99UE9",
+    "inner": "İç düğme PKUM",
+    "pin": "234508",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-forms-extra-2/belge-CLDL.txt",
+    "upload_name": "belge-CLDL.txt",
+    "upload_content": "içerik FHWVUXA8",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-forms-extra-2/buyuk-3MKA.bin",
+    "big_name": "buyuk-3MKA.bin",
+    "big_size": 2503744
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 16872.5,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.0033660300000000008,
+   "input_tokens": 77274,
+   "output_tokens": 1625,
+   "tool_calls": 7,
+   "tools": {
+    "Bash": 7
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 2233,
+      "y": 1110
+     },
+     {
+      "x": 2237,
+      "y": 1111
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-snapshot-scope",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor 7V9U",
+    "pid": 1266079,
+    "errtoken": "UV92YM",
+    "inner": "İç düğme LH8N",
+    "pin": "167935",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-snapshot-scope-0/belge-RCRT.txt",
+    "upload_name": "belge-RCRT.txt",
+    "upload_content": "içerik NCPXJR7J",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-snapshot-scope-0/buyuk-FUKG.bin",
+    "big_name": "buyuk-FUKG.bin",
+    "big_size": 2482683
+   },
+   "ok": true,
+   "detail": "cevap='İç düğme LH8N'",
+   "ms": 6207.6,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00147617,
+   "input_tokens": 14986,
+   "output_tokens": 427,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 2237,
+      "y": 1111
+     },
+     {
+      "x": 2234,
+      "y": 1073
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-snapshot-scope",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor X69A",
+    "pid": 1268829,
+    "errtoken": "Y8H38N",
+    "inner": "İç düğme YC6L",
+    "pin": "841615",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-snapshot-scope-1/belge-XWWW.txt",
+    "upload_name": "belge-XWWW.txt",
+    "upload_content": "içerik FHUUREL4",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-snapshot-scope-1/buyuk-3C2E.bin",
+    "big_name": "buyuk-3C2E.bin",
+    "big_size": 2536534
+   },
+   "ok": true,
+   "detail": "cevap='İç düğme YC6L'",
+   "ms": 13966.9,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00191342,
+   "input_tokens": 24099,
+   "output_tokens": 634,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 2236,
+      "y": 1063
+     },
+     {
+      "x": 1419,
+      "y": 751
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-snapshot-scope",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor MAN8",
+    "pid": 1274494,
+    "errtoken": "ETWXMC",
+    "inner": "İç düğme NMUU",
+    "pin": "791415",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-snapshot-scope-2/belge-E426.txt",
+    "upload_name": "belge-E426.txt",
+    "upload_content": "içerik A722PATT",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-snapshot-scope-2/buyuk-AGUG.bin",
+    "big_name": "buyuk-AGUG.bin",
+    "big_size": 2558233
+   },
+   "ok": true,
+   "detail": "cevap='İç düğme NMUU'",
+   "ms": 10872.0,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0019056400000000001,
+   "input_tokens": 24127,
+   "output_tokens": 608,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1419,
+      "y": 751
+     },
+     {
+      "x": 1508,
+      "y": 718
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-table-read",
+   "attempt": 0,
+   "vars": {
+    "item": "Makas",
+    "price": "349,91 TL",
+    "title": "Eval Fiyatlar PGTY",
+    "pid": 1277332
+   },
+   "ok": true,
+   "detail": "cevap='349,91 TL'",
+   "ms": 6598.8,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0011901400000000001,
+   "input_tokens": 14067,
+   "output_tokens": 229,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1508,
+      "y": 718
+     },
+     {
+      "x": 1510,
+      "y": 719
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-table-read",
+   "attempt": 1,
+   "vars": {
+    "item": "Cetvel",
+    "price": "179,44 TL",
+    "title": "Eval Fiyatlar EAV8",
+    "pid": 1282141
+   },
+   "ok": true,
+   "detail": "cevap='179,44 TL'",
+   "ms": 6282.2,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0012064600000000001,
+   "input_tokens": 14073,
+   "output_tokens": 260,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-table-read",
+   "attempt": 2,
+   "vars": {
+    "item": "Cetvel",
+    "price": "56,24 TL",
+    "title": "Eval Fiyatlar XDCG",
+    "pid": 1286654
+   },
+   "ok": true,
+   "detail": "cevap='56,24 TL'",
+   "ms": 5942.7,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.0012022600000000001,
+   "input_tokens": 14072,
+   "output_tokens": 252,
+   "tool_calls": 1,
+   "tools": {
+    "Bash": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-upload-large",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor AMUD",
+    "pid": 1290618,
+    "errtoken": "MHT67N",
+    "inner": "İç düğme ML7G",
+    "pin": "255231",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-large-0/belge-FJJA.txt",
+    "upload_name": "belge-FJJA.txt",
+    "upload_content": "içerik G4RKJDJ8",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-large-0/buyuk-WA33.bin",
+    "big_name": "buyuk-WA33.bin",
+    "big_size": 2584269
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 7242.9,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0016010500000000001,
+   "input_tokens": 22901,
+   "output_tokens": 520,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-upload-large",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor 3MNN",
+    "pid": 1293349,
+    "errtoken": "G4GULH",
+    "inner": "İç düğme C3LA",
+    "pin": "511817",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-large-1/belge-99N9.txt",
+    "upload_name": "belge-99N9.txt",
+    "upload_content": "içerik K76DYEXU",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-large-1/buyuk-XXEG.bin",
+    "big_name": "buyuk-XXEG.bin",
+    "big_size": 2494296
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 7266.8,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00177925,
+   "input_tokens": 31521,
+   "output_tokens": 598,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-upload-large",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor U3FJ",
+    "pid": 1296050,
+    "errtoken": "H4UJN6",
+    "inner": "İç düğme H3K9",
+    "pin": "292268",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-large-2/belge-88VK.txt",
+    "upload_name": "belge-88VK.txt",
+    "upload_content": "içerik FKUYPC2M",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-large-2/buyuk-2AA2.bin",
+    "big_name": "buyuk-2AA2.bin",
+    "big_size": 2481247
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9398.9,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00170694,
+   "input_tokens": 31177,
+   "output_tokens": 526,
+   "tool_calls": 3,
+   "tools": {
+    "Bash": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-upload",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Zor J24G",
+    "pid": 1300935,
+    "errtoken": "RG69CW",
+    "inner": "İç düğme 7HC7",
+    "pin": "469116",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-0/belge-J8WW.txt",
+    "upload_name": "belge-J8WW.txt",
+    "upload_content": "içerik PURYCNDY",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-0/buyuk-MNH8.bin",
+    "big_name": "buyuk-MNH8.bin",
+    "big_size": 2583262
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 9082.1,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0015625100000000002,
+   "input_tokens": 22885,
+   "output_tokens": 444,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-upload",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Zor U24D",
+    "pid": 1304954,
+    "errtoken": "URJR36",
+    "inner": "İç düğme JLP9",
+    "pin": "862688",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-1/belge-GT74.txt",
+    "upload_name": "belge-GT74.txt",
+    "upload_content": "içerik K7KFYUNV",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-1/buyuk-VFEK.bin",
+    "big_name": "buyuk-VFEK.bin",
+    "big_size": 2496421
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10690.6,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0015454700000000002,
+   "input_tokens": 22821,
+   "output_tokens": 434,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-upload",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Zor AL7L",
+    "pid": 1321952,
+    "errtoken": "TVJFC7",
+    "inner": "İç düğme VRFD",
+    "pin": "936127",
+    "upload_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-2/belge-4NA7.txt",
+    "upload_name": "belge-4NA7.txt",
+    "upload_content": "içerik T38UYAHJ",
+    "big_path": "/run/user/1000/pc-eye-eval/20261229-012657-f13w-ab-agent-browser/web-upload-2/buyuk-2UKC.bin",
+    "big_name": "buyuk-2UKC.bin",
+    "big_size": 2589746
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 12142.4,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0015343099999999999,
+   "input_tokens": 22839,
+   "output_tokens": 406,
+   "tool_calls": 2,
+   "tools": {
+    "Bash": 2
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1510,
+      "y": 719
+     },
+     {
+      "x": 1691,
+      "y": 840
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  }
+ ],
+ "user_disturbed_runs": 14,
+ "agent_leak_runs": 0
+}

@@ -129,7 +129,12 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - Web: agent-browser 0.45, Playwright MCP 0.0.88. Hazır olan OSWorld Calc koşucusu ilk kez koşulur.
 - En az bir rakibin kendi görevleri de eklenir; ev sahibi avantajı böyle azalır.
 - **Kabul:** `LEADERBOARD.md` yenilenir; kaybettiğimiz görevler de yazılır. Sonuç F15–F17'nin sırasını değiştirebilir.
-- **Durum:** yapılmadı; rakipleri indirmek ve model kotası harcamak kullanıcı onayı bekliyor.
+- **Durum (2026-12-29):** büyük ölçüde tamam. cua'nın kendi 13 görevinde pc-eye 39/39 (cua-driver ve hypruse
+  38/39, computer-use-linux 34/39); web'de Playwright MCP 72/72, pc-eye 71/72, agent-browser 67/72; masaüstünde
+  pc-eye 57/60, cua-driver 39/60.
+- Ölçümün bulduğu pc-eye hataları düzeltildi: ilk sayfa okumasında eksik içerik, hayali 76 px kayma, tıklama
+  sonucunun erken okunması.
+- Kalan: hypruse ve computer-use-linux'un masaüstü turu, düzeltilmiş sürümün masaüstü turu, OSWorld Calc.
 
 ### F14 — Kullanıcı denetimi
 

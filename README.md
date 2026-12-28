@@ -10,10 +10,11 @@ isolated headless session with its own compositor (`pc-eye-wm`), so your cursor 
 
 - **More than the screen.** The agent can also read listening ports, crashed processes, the system journal,
   file and service events and audio state ([SKILL.md](SKILL.md)).
-- **Measured.** On 2026-11-15, over 20 tasks × 3 runs with `claude-haiku-5-5` on one CachyOS + Hyprland machine,
-  Pc-Eye passed 60/60, wayland-mcp 0.5.2 passed 45/60 and a screenshot-and-coordinates baseline 37/60
-  ([leaderboard](evals/LEADERBOARD.md), in Turkish). We designed the tasks, only one outside tool was compared,
-  and 4 tasks (background state) use information the other two cannot read.
+- **Measured.** On 2026-12-29, 3 runs per task with `claude-haiku-5-5` on one CachyOS + Hyprland machine. On cua's own
+  13 basic tasks Pc-Eye passed 39/39, cua-driver 38/39, hypruse 38/39 and computer-use-linux 34/39 (its coordinate
+  clicks were unavailable in our sandbox). On our 24 web tasks Playwright MCP passed 72/72, Pc-Eye 71/72 and
+  agent-browser 67/72. On our 20 desktop tasks Pc-Eye passed 57/60 and cua-driver 39/60; 5 of those tasks need
+  background state that cua-driver has no tool for. Details and lost tasks: [leaderboard](evals/LEADERBOARD.md), in Turkish.
 - **Your logged-in Firefox.** A bundled extension gives the agent a numbered view of the page DOM.
 
 A survey of comparable tools is in [docs/YOL_HARITASI_2026-12-28.md](docs/YOL_HARITASI_2026-12-28.md) (Turkish).

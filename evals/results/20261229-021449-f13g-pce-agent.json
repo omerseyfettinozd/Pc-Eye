@@ -1,0 +1,1952 @@
+{
+ "tier": "agent",
+ "started": "20261229-021449-f13g-pce",
+ "seed": 1229,
+ "model": "claude-haiku-5-5",
+ "pceye_version": "0.3.0",
+ "git_commit": "6138aa3",
+ "summary": {
+  "tasks": [
+   {
+    "task": "crash-signal",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9773.0,
+    "median_turns": 6,
+    "median_tool_calls": 5,
+    "median_input_tokens": 51986,
+    "median_output_tokens": 1221,
+    "cost_usd": 0.0114
+   },
+   {
+    "task": "download-wait",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10679.4,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 18627,
+    "median_output_tokens": 720,
+    "cost_usd": 0.0048
+   },
+   {
+    "task": "hard-cross-app",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 7528.3,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 45268,
+    "median_output_tokens": 776,
+    "cost_usd": 0.0083
+   },
+   {
+    "task": "hard-dolphin-move",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 58980.7,
+    "median_turns": 36,
+    "median_tool_calls": 35,
+    "median_input_tokens": 916844,
+    "median_output_tokens": 7356,
+    "cost_usd": 0.0636
+   },
+   {
+    "task": "hard-kate-save-as",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 14719.1,
+    "median_turns": 8,
+    "median_tool_calls": 7,
+    "median_input_tokens": 102414,
+    "median_output_tokens": 1754,
+    "cost_usd": 0.0132
+   },
+   {
+    "task": "hard-process-form",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10416.8,
+    "median_turns": 5,
+    "median_tool_calls": 4,
+    "median_input_tokens": 39729,
+    "median_output_tokens": 505,
+    "cost_usd": 0.0053
+   },
+   {
+    "task": "hard-settings",
+    "runs": 3,
+    "passed": 1,
+    "setup_errors": 0,
+    "median_ms": 22768.0,
+    "median_turns": 13,
+    "median_tool_calls": 12,
+    "median_input_tokens": 169233,
+    "median_output_tokens": 2535,
+    "cost_usd": 0.018
+   },
+   {
+    "task": "hard-web-long",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 5666.4,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 31893,
+    "median_output_tokens": 416,
+    "cost_usd": 0.0055
+   },
+   {
+    "task": "hard-web-validation",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 10480.9,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 46545,
+    "median_output_tokens": 874,
+    "cost_usd": 0.0082
+   },
+   {
+    "task": "hard-wizard",
+    "runs": 3,
+    "passed": 2,
+    "setup_errors": 0,
+    "median_ms": 18410.4,
+    "median_turns": 14,
+    "median_tool_calls": 13,
+    "median_input_tokens": 198309,
+    "median_output_tokens": 2303,
+    "cost_usd": 0.0193
+   },
+   {
+    "task": "live-youtube-play",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 13961.2,
+    "median_turns": 8,
+    "median_tool_calls": 7,
+    "median_input_tokens": 115233,
+    "median_output_tokens": 1467,
+    "cost_usd": 0.0154
+   },
+   {
+    "task": "logs-journal",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 9365.4,
+    "median_turns": 5,
+    "median_tool_calls": 4,
+    "median_input_tokens": 154636,
+    "median_output_tokens": 1244,
+    "cost_usd": 0.0323
+   },
+   {
+    "task": "ocr-canvas-read",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 4400.8,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 18337,
+    "median_output_tokens": 319,
+    "cost_usd": 0.0039
+   },
+   {
+    "task": "recipe-web-form",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 6982.2,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 32322,
+    "median_output_tokens": 467,
+    "cost_usd": 0.0061
+   },
+   {
+    "task": "terminal-read",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 3721.6,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 18318,
+    "median_output_tokens": 149,
+    "cost_usd": 0.0033
+   },
+   {
+    "task": "ui-click-button",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 4950.2,
+    "median_turns": 3,
+    "median_tool_calls": 2,
+    "median_input_tokens": 29509,
+    "median_output_tokens": 321,
+    "cost_usd": 0.0046
+   },
+   {
+    "task": "ui-form-fill",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 12453.3,
+    "median_turns": 5,
+    "median_tool_calls": 4,
+    "median_input_tokens": 53073,
+    "median_output_tokens": 920,
+    "cost_usd": 0.0067
+   },
+   {
+    "task": "web-form-fill",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 7745.5,
+    "median_turns": 4,
+    "median_tool_calls": 3,
+    "median_input_tokens": 45361,
+    "median_output_tokens": 591,
+    "cost_usd": 0.007
+   },
+   {
+    "task": "web-table-read",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 4084.9,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 20117,
+    "median_output_tokens": 252,
+    "cost_usd": 0.0045
+   },
+   {
+    "task": "xray-port",
+    "runs": 3,
+    "passed": 3,
+    "setup_errors": 0,
+    "median_ms": 4350.8,
+    "median_turns": 2,
+    "median_tool_calls": 1,
+    "median_input_tokens": 18253,
+    "median_output_tokens": 324,
+    "cost_usd": 0.0035
+   }
+  ],
+  "pass_rate": 0.95,
+  "total_cost_usd": 0.2449
+ },
+ "session": "f13g-pce",
+ "toolset": "full",
+ "browser": "atspi",
+ "runs": [
+  {
+   "task": "crash-signal",
+   "attempt": 0,
+   "vars": {
+    "marker": "eval-crash-rw48",
+    "signal": "SIGABRT",
+    "signal_short": "ABRT",
+    "crash_pid": 1955633,
+    "signal_num": 6
+   },
+   "ok": true,
+   "detail": "cevap='SIGABRT'",
+   "ms": 16921.0,
+   "is_error": false,
+   "turns": 9,
+   "cost_usd": 0.00591911,
+   "input_tokens": 96212,
+   "output_tokens": 2373,
+   "tool_calls": 8,
+   "tools": {
+    "pc_eye_events": 1,
+    "pc_eye_logs": 3,
+    "pc_eye_processes": 2,
+    "pc_eye_snapshot": 1,
+    "pc_eye_context": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "crash-signal",
+   "attempt": 1,
+   "vars": {
+    "marker": "eval-crash-kmgg",
+    "signal": "SIGSEGV",
+    "signal_short": "SEGV",
+    "crash_pid": 1963768,
+    "signal_num": 11
+   },
+   "ok": true,
+   "detail": "cevap='SIGSEGV'",
+   "ms": 7765.3,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00242619,
+   "input_tokens": 35268,
+   "output_tokens": 930,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_logs": 3,
+    "pc_eye_events": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "crash-signal",
+   "attempt": 2,
+   "vars": {
+    "marker": "eval-crash-enpc",
+    "signal": "SIGBUS",
+    "signal_short": "BUS",
+    "crash_pid": 1967984,
+    "signal_num": 7
+   },
+   "ok": true,
+   "detail": "cevap='SIGBUS'",
+   "ms": 9773.0,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.00300999,
+   "input_tokens": 51986,
+   "output_tokens": 1221,
+   "tool_calls": 5,
+   "tools": {
+    "pc_eye_events": 1,
+    "pc_eye_logs": 4
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "download-wait",
+   "attempt": 0,
+   "vars": {
+    "file": "fatura-tfwxx.pdf",
+    "dir": "/run/user/1000/pc-eye-eval/watch-f13g-pce"
+   },
+   "ok": true,
+   "detail": "cevap='fatura-tfwxx.pdf'",
+   "ms": 9702.1,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0013241200000000002,
+   "input_tokens": 18443,
+   "output_tokens": 585,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_events": 1,
+    "pc_eye_wait": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "download-wait",
+   "attempt": 1,
+   "vars": {
+    "file": "fatura-lngt9.pdf",
+    "dir": "/run/user/1000/pc-eye-eval/watch-f13g-pce"
+   },
+   "ok": true,
+   "detail": "cevap='fatura-lngt9.pdf'",
+   "ms": 69805.1,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0020100400000000003,
+   "input_tokens": 38497,
+   "output_tokens": 1286,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_events": 2,
+    "pc_eye_wait": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "download-wait",
+   "attempt": 2,
+   "vars": {
+    "file": "fatura-pupge.pdf",
+    "dir": "/run/user/1000/pc-eye-eval/watch-f13g-pce"
+   },
+   "ok": true,
+   "detail": "cevap='fatura-pupge.pdf'",
+   "ms": 10679.4,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0014284200000000001,
+   "input_tokens": 18627,
+   "output_tokens": 720,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_events": 1,
+    "pc_eye_wait": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-cross-app",
+   "attempt": 0,
+   "vars": {
+    "src": "Eval Siparişler W79U",
+    "dst": "Eval İade G236",
+    "customer": "Gökhan Er",
+    "order": "S-39476",
+    "amount": "9137,01 TL",
+    "pid": 2024424,
+    "title": "Eval İade G236"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 8425.5,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00337566,
+   "input_tokens": 65437,
+   "output_tokens": 907,
+   "tool_calls": 6,
+   "tools": {
+    "pc_eye_snapshot": 2,
+    "pc_eye_click_ui": 3,
+    "pc_eye_vision": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-cross-app",
+   "attempt": 1,
+   "vars": {
+    "src": "Eval Siparişler 7VUY",
+    "dst": "Eval İade DGJK",
+    "customer": "Fulya Koç",
+    "order": "S-55430",
+    "amount": "340,46 TL",
+    "pid": 2029873,
+    "title": "Eval İade DGJK"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 6625.9,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00241436,
+   "input_tokens": 34801,
+   "output_tokens": 731,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 2,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-cross-app",
+   "attempt": 2,
+   "vars": {
+    "src": "Eval Siparişler CHAD",
+    "dst": "Eval İade G7U3",
+    "customer": "Fulya Koç",
+    "order": "S-97163",
+    "amount": "3040,05 TL",
+    "pid": 2034096,
+    "title": "Eval İade G7U3"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 7528.3,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0025356300000000005,
+   "input_tokens": 45268,
+   "output_tokens": 776,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 2,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-dolphin-move",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Dosyalar EJ9A",
+    "pid": 2039284,
+    "file": "rapor-GYRX.txt",
+    "src": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-dolphin-move-0/Eval Dosyalar EJ9A/Belgeler/2025/Mart/rapor-GYRX.txt",
+    "dest": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-dolphin-move-0/Eval Dosyalar EJ9A/Arşiv/rapor-GYRX.txt",
+    "content": "rapor içeriği UM6VMRYM"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 58980.7,
+   "is_error": false,
+   "turns": 36,
+   "cost_usd": 0.01967819,
+   "input_tokens": 916844,
+   "output_tokens": 6378,
+   "tool_calls": 35,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 25,
+    "pc_eye_wait": 2,
+    "pc_eye_vision": 3,
+    "pc_eye_input": 2,
+    "pc_eye_events": 1,
+    "pc_eye_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-dolphin-move",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Dosyalar HMU7",
+    "pid": 2055208,
+    "file": "rapor-YH6L.txt",
+    "src": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-dolphin-move-1/Eval Dosyalar HMU7/Belgeler/2025/Ekim/rapor-YH6L.txt",
+    "dest": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-dolphin-move-1/Eval Dosyalar HMU7/Arşiv/rapor-YH6L.txt",
+    "content": "rapor içeriği X7V4CMNA"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 68437.1,
+   "is_error": false,
+   "turns": 46,
+   "cost_usd": 0.025599279999999995,
+   "input_tokens": 1145709,
+   "output_tokens": 9051,
+   "tool_calls": 45,
+   "tools": {
+    "pc_eye_snapshot": 4,
+    "pc_eye_click_ui": 23,
+    "pc_eye_wait": 5,
+    "pc_eye_vision": 7,
+    "pc_eye_input": 6
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-dolphin-move",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Dosyalar 7J6W",
+    "pid": 2074215,
+    "file": "rapor-U66V.txt",
+    "src": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-dolphin-move-2/Eval Dosyalar 7J6W/Belgeler/2026/Mart/rapor-U66V.txt",
+    "dest": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-dolphin-move-2/Eval Dosyalar 7J6W/Arşiv/rapor-U66V.txt",
+    "content": "rapor içeriği WR86X4AT"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 48238.3,
+   "is_error": false,
+   "turns": 35,
+   "cost_usd": 0.01833592,
+   "input_tokens": 647334,
+   "output_tokens": 7356,
+   "tool_calls": 34,
+   "tools": {
+    "pc_eye_snapshot": 4,
+    "pc_eye_click_ui": 10,
+    "pc_eye_input": 14,
+    "pc_eye_wait": 2,
+    "pc_eye_vision": 3,
+    "pc_eye_events": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1280,
+      "y": 800
+     },
+     {
+      "x": 2186,
+      "y": 247
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "hard-kate-save-as",
+   "attempt": 0,
+   "vars": {
+    "title": "notlar-pkjl.txt",
+    "pid": 2088585,
+    "file": "notlar-pkjl.txt",
+    "line": "Karar: tarih ertelendi (T4V9)",
+    "new_name": "ozet-rfdf.txt",
+    "new_path": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-kate-save-as-0/eval-notlar-njwa/ozet-rfdf.txt",
+    "folder": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-kate-save-as-0/eval-notlar-njwa",
+    "first_line": "Toplantı notları PLGN44"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 13294.0,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.003952860000000001,
+   "input_tokens": 88716,
+   "output_tokens": 1711,
+   "tool_calls": 7,
+   "tools": {
+    "pc_eye_snapshot": 2,
+    "pc_eye_input": 3,
+    "pc_eye_click_ui": 1,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 2150,
+      "y": 247
+     },
+     {
+      "x": 2258,
+      "y": 368
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "hard-kate-save-as",
+   "attempt": 1,
+   "vars": {
+    "title": "notlar-xku6.txt",
+    "pid": 2093298,
+    "file": "notlar-xku6.txt",
+    "line": "Karar: bütçe onaylandı (TYU3)",
+    "new_name": "ozet-dv67.txt",
+    "new_path": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-kate-save-as-1/eval-notlar-mxe3/ozet-dv67.txt",
+    "folder": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-kate-save-as-1/eval-notlar-mxe3",
+    "first_line": "Toplantı notları T8MCGY"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 14928.5,
+   "is_error": false,
+   "turns": 10,
+   "cost_usd": 0.00459301,
+   "input_tokens": 124192,
+   "output_tokens": 1754,
+   "tool_calls": 9,
+   "tools": {
+    "pc_eye_snapshot": 3,
+    "pc_eye_input": 2,
+    "pc_eye_ui": 1,
+    "pc_eye_click_ui": 3
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 2258,
+      "y": 368
+     },
+     {
+      "x": 1819,
+      "y": 434
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "hard-kate-save-as",
+   "attempt": 2,
+   "vars": {
+    "title": "notlar-pgau.txt",
+    "pid": 2098040,
+    "file": "notlar-pgau.txt",
+    "line": "Karar: ekip büyüyecek (W7Y7)",
+    "new_name": "ozet-hhkr.txt",
+    "new_path": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-kate-save-as-2/eval-notlar-4ha3/ozet-hhkr.txt",
+    "folder": "/run/user/1000/pc-eye-eval/20261229-021449-f13g-pce/hard-kate-save-as-2/eval-notlar-4ha3",
+    "first_line": "Toplantı notları T3NG3R"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 14719.1,
+   "is_error": false,
+   "turns": 7,
+   "cost_usd": 0.00461436,
+   "input_tokens": 102414,
+   "output_tokens": 1769,
+   "tool_calls": 6,
+   "tools": {
+    "pc_eye_snapshot": 3,
+    "pc_eye_run": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-process-form",
+   "attempt": 0,
+   "vars": {
+    "marker": "eval-svc-hggv",
+    "port": "36343",
+    "pid": 2103834,
+    "title": "Eval PID P6NY",
+    "target_pid": "2103834"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10496.0,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0017753299999999999,
+   "input_tokens": 39731,
+   "output_tokens": 505,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_processes": 1,
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-process-form",
+   "attempt": 1,
+   "vars": {
+    "marker": "eval-svc-3xw6",
+    "port": "41356",
+    "pid": 2107055,
+    "title": "Eval PID LYX9",
+    "target_pid": "2107055"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10122.8,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00177743,
+   "input_tokens": 39729,
+   "output_tokens": 510,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_processes": 1,
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-process-form",
+   "attempt": 2,
+   "vars": {
+    "marker": "eval-svc-dj9w",
+    "port": "24885",
+    "pid": 2111235,
+    "title": "Eval PID XRXA",
+    "target_pid": "2111235"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10416.8,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.0017724400000000001,
+   "input_tokens": 39725,
+   "output_tokens": 502,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_processes": 1,
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-settings",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Ayarlar U4YR",
+    "pid": 2114070,
+    "username": "kullanici93",
+    "font": 16,
+    "theme": "Koyu"
+   },
+   "ok": false,
+   "detail": "beklenmeyen alanlar: {'telemetry': True}",
+   "ms": 31024.6,
+   "is_error": false,
+   "turns": 16,
+   "cost_usd": 0.00858531,
+   "input_tokens": 253610,
+   "output_tokens": 4490,
+   "tool_calls": 15,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 6,
+    "pc_eye_run": 1,
+    "pc_eye_ui": 3,
+    "pc_eye_vision": 2,
+    "pc_eye_input": 1,
+    "pc_eye_logs": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-settings",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Ayarlar WHXT",
+    "pid": 2122905,
+    "username": "kullanici55",
+    "font": 12,
+    "theme": "Yüksek karşıtlık"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 13309.1,
+   "is_error": false,
+   "turns": 9,
+   "cost_usd": 0.00381692,
+   "input_tokens": 110281,
+   "output_tokens": 1484,
+   "tool_calls": 8,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 4,
+    "pc_eye_run": 1,
+    "pc_eye_ui": 1,
+    "pc_eye_vision": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-settings",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Ayarlar 3RYE",
+    "pid": 2128005,
+    "username": "kullanici70",
+    "font": 15,
+    "theme": "Sistem"
+   },
+   "ok": false,
+   "detail": "beklenmeyen alanlar: {'telemetry': True}",
+   "ms": 22768.0,
+   "is_error": false,
+   "turns": 13,
+   "cost_usd": 0.00562408,
+   "input_tokens": 169233,
+   "output_tokens": 2535,
+   "tool_calls": 12,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 8,
+    "pc_eye_run": 1,
+    "pc_eye_ui": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-long",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Stok X2AG",
+    "pid": 2136156,
+    "code": "DW-8548",
+    "stock": "508"
+   },
+   "ok": true,
+   "detail": "cevap='508'",
+   "ms": 5297.3,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0018076499999999998,
+   "input_tokens": 31905,
+   "output_tokens": 383,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-long",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Stok JG3F",
+    "pid": 2138921,
+    "code": "Y9-4713",
+    "stock": "744"
+   },
+   "ok": true,
+   "detail": "cevap='744'",
+   "ms": 5677.7,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00182213,
+   "input_tokens": 31893,
+   "output_tokens": 416,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-long",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Stok P3AT",
+    "pid": 2144155,
+    "code": "2M-9002",
+    "stock": "727"
+   },
+   "ok": true,
+   "detail": "cevap='727'",
+   "ms": 5666.4,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00182447,
+   "input_tokens": 31891,
+   "output_tokens": 423,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-validation",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval İletişim 3T4V",
+    "pid": 2147101,
+    "phone_pretty": "0532 889 24 77",
+    "phone": "5328892477",
+    "email": "naz22@ornek.com"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10795.4,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00270146,
+   "input_tokens": 46545,
+   "output_tokens": 826,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-validation",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval İletişim 8Y6P",
+    "pid": 2152117,
+    "phone_pretty": "0524 370 52 08",
+    "phone": "5243705208",
+    "email": "ali38@ornek.com"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10389.3,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0027499,
+   "input_tokens": 46665,
+   "output_tokens": 884,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-web-validation",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval İletişim 7PX3",
+    "pid": 2157080,
+    "phone_pretty": "0515 398 40 76",
+    "phone": "5153984076",
+    "email": "can41@ornek.com"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 10480.9,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00272219,
+   "input_tokens": 46541,
+   "output_tokens": 874,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-wizard",
+   "attempt": 0,
+   "vars": {
+    "title": "Eval Sihirbaz X892",
+    "pid": 2161950,
+    "package": "pdf-okuyucu",
+    "folder": "kurulum_4jw6"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 16486.3,
+   "is_error": false,
+   "turns": 11,
+   "cost_usd": 0.00528337,
+   "input_tokens": 152603,
+   "output_tokens": 1984,
+   "tool_calls": 10,
+   "tools": {
+    "pc_eye_snapshot": 2,
+    "pc_eye_click_ui": 5,
+    "pc_eye_vision": 2,
+    "pc_eye_logs": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "hard-wizard",
+   "attempt": 1,
+   "vars": {
+    "title": "Eval Sihirbaz 6MAX",
+    "pid": 2166110,
+    "package": "ag-izleyici",
+    "folder": "kurulum_gema"
+   },
+   "ok": false,
+   "detail": "beklenmeyen alanlar: {'folder': ''}",
+   "ms": 24102.2,
+   "is_error": false,
+   "turns": 14,
+   "cost_usd": 0.007226090000000001,
+   "input_tokens": 198309,
+   "output_tokens": 3229,
+   "tool_calls": 13,
+   "tools": {
+    "pc_eye_snapshot": 2,
+    "pc_eye_click_ui": 4,
+    "pc_eye_vision": 1,
+    "pc_eye_input": 1,
+    "pc_eye_events": 2,
+    "pc_eye_logs": 1,
+    "pc_eye_processes": 2
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1819,
+      "y": 434
+     },
+     {
+      "x": 1317,
+      "y": 688
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "hard-wizard",
+   "attempt": 2,
+   "vars": {
+    "title": "Eval Sihirbaz NUR9",
+    "pid": 2171154,
+    "package": "takvim",
+    "folder": "kurulum_gd3j"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 18410.4,
+   "is_error": false,
+   "turns": 14,
+   "cost_usd": 0.0067648199999999995,
+   "input_tokens": 208078,
+   "output_tokens": 2303,
+   "tool_calls": 13,
+   "tools": {
+    "pc_eye_snapshot": 4,
+    "pc_eye_click_ui": 5,
+    "pc_eye_vision": 2,
+    "pc_eye_logs": 1,
+    "pc_eye_events": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1317,
+      "y": 688
+     },
+     {
+      "x": 1254,
+      "y": 597
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "live-youtube-play",
+   "attempt": 0,
+   "vars": {
+    "query": "piyano müziği",
+    "pid": 2173238,
+    "title": "YouTube"
+   },
+   "ok": true,
+   "detail": "durum=Playing başlık='Güzel Piyano Müziği - Dinlenme ve Uyku için Rahatlatıcı Müzi' url=https://www.youtube.com/watch?v=3a5SlTrlPbA&list=RD3a5SlTrlPbA&start_radio=1",
+   "ms": 18372.0,
+   "is_error": false,
+   "turns": 10,
+   "cost_usd": 0.00536957,
+   "input_tokens": 126183,
+   "output_tokens": 1707,
+   "tool_calls": 9,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 3,
+    "pc_eye_wait": 1,
+    "pc_eye_vision": 3,
+    "pc_eye_ui": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1254,
+      "y": 597
+     },
+     {
+      "x": 1311,
+      "y": 1483
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "live-youtube-play",
+   "attempt": 1,
+   "vars": {
+    "query": "caz müzik",
+    "pid": 2177117,
+    "title": "YouTube"
+   },
+   "ok": true,
+   "detail": "durum=Playing başlık='Lüks Otel Lobisinde Rahatlatıcı Caz Müziği 🎷 | Luxury Hotel ' url=https://www.youtube.com/shorts/zmmI50qOkkc",
+   "ms": 12936.1,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.00569317,
+   "input_tokens": 115233,
+   "output_tokens": 1467,
+   "tool_calls": 7,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 2,
+    "pc_eye_input": 1,
+    "pc_eye_ui": 1,
+    "pc_eye_vision": 1,
+    "pc_eye_audio": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1311,
+      "y": 1483
+     },
+     {
+      "x": 1103,
+      "y": 1007
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "live-youtube-play",
+   "attempt": 2,
+   "vars": {
+    "query": "yağmur sesi",
+    "pid": 2180238,
+    "title": "YouTube"
+   },
+   "ok": true,
+   "detail": "durum=Playing başlık='PAREX | Mikrofiber Ekran Bezi' url=https://www.youtube.com/watch?v=LyLhGlLXEos",
+   "ms": 13961.2,
+   "is_error": false,
+   "turns": 8,
+   "cost_usd": 0.00432805,
+   "input_tokens": 99410,
+   "output_tokens": 1079,
+   "tool_calls": 7,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 2,
+    "pc_eye_vision": 3,
+    "pc_eye_wait": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1103,
+      "y": 1007
+     },
+     {
+      "x": 1298,
+      "y": 974
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "logs-journal",
+   "attempt": 0,
+   "vars": {
+    "tag": "eval-vuc2",
+    "token": "ATKEYRXC"
+   },
+   "ok": true,
+   "detail": "cevap='ATKEYRXC'",
+   "ms": 7929.2,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.010405449999999998,
+   "input_tokens": 154636,
+   "output_tokens": 920,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_events": 4
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1298,
+      "y": 975
+     },
+     {
+      "x": 1292,
+      "y": 977
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "logs-journal",
+   "attempt": 1,
+   "vars": {
+    "tag": "eval-9p3r",
+    "token": "6AH49F77"
+   },
+   "ok": true,
+   "detail": "cevap='6AH49F77'",
+   "ms": 9992.4,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.01115105,
+   "input_tokens": 162546,
+   "output_tokens": 1254,
+   "tool_calls": 5,
+   "tools": {
+    "pc_eye_logs": 2,
+    "pc_eye_events": 3
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1292,
+      "y": 977
+     },
+     {
+      "x": 1182,
+      "y": 1472
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "logs-journal",
+   "attempt": 2,
+   "vars": {
+    "tag": "eval-hlvm",
+    "token": "LLC2D4MF"
+   },
+   "ok": true,
+   "detail": "cevap='LLC2D4MF'",
+   "ms": 9365.4,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.010787529999999998,
+   "input_tokens": 147859,
+   "output_tokens": 1244,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_logs": 1,
+    "pc_eye_events": 3
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ocr-canvas-read",
+   "attempt": 0,
+   "vars": {
+    "token": "R67-YGUN",
+    "pid": 2189865,
+    "title": "Eval Tuval 4AU7",
+    "win_x": 0
+   },
+   "ok": true,
+   "detail": "cevap='R67-YGUN'",
+   "ms": 3703.1,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00158026,
+   "input_tokens": 20657,
+   "output_tokens": 198,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_vision": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ocr-canvas-read",
+   "attempt": 1,
+   "vars": {
+    "token": "Y8A-2XDJ",
+    "pid": 2190408,
+    "title": "Eval Tuval AKK6",
+    "win_x": 0
+   },
+   "ok": true,
+   "detail": "cevap='Y8A-2XDJ'",
+   "ms": 4461.0,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00117695,
+   "input_tokens": 18337,
+   "output_tokens": 319,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1182,
+      "y": 1472
+     },
+     {
+      "x": 1298,
+      "y": 723
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "ocr-canvas-read",
+   "attempt": 2,
+   "vars": {
+    "token": "XA8-NVDN",
+    "pid": 2191995,
+    "title": "Eval Tuval HFWX",
+    "win_x": 0
+   },
+   "ok": true,
+   "detail": "cevap='XA8-NVDN'",
+   "ms": 4400.8,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00118745,
+   "input_tokens": 18337,
+   "output_tokens": 340,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "recipe-web-form",
+   "attempt": 0,
+   "vars": {
+    "name": "İlkay Şahin",
+    "city": "Çanakkale",
+    "default_city": "Şanlıurfa",
+    "title": "Eval Web Form XKAF",
+    "pid": 2194831
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 6982.2,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0021088900000000004,
+   "input_tokens": 32420,
+   "output_tokens": 591,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "recipe-web-form",
+   "attempt": 1,
+   "vars": {
+    "name": "Şükrü Öztürk",
+    "city": "İzmir",
+    "default_city": "Şanlıurfa",
+    "title": "Eval Web Form UAJP",
+    "pid": 2199584
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 6982.9,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00202529,
+   "input_tokens": 32322,
+   "output_tokens": 463,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "recipe-web-form",
+   "attempt": 2,
+   "vars": {
+    "name": "Gülşen Doğru",
+    "city": "İzmir",
+    "default_city": "İstanbul",
+    "title": "Eval Web Form MM8X",
+    "pid": 2205749
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 6815.2,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00200821,
+   "input_tokens": 32219,
+   "output_tokens": 467,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "terminal-read",
+   "attempt": 0,
+   "vars": {
+    "token": "HYGXH6KX",
+    "pid": 2208187,
+    "title": "Eval Terminal EMKD"
+   },
+   "ok": true,
+   "detail": "cevap='HYGXH6KX'",
+   "ms": 3721.6,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00108796,
+   "input_tokens": 18318,
+   "output_tokens": 149,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "terminal-read",
+   "attempt": 1,
+   "vars": {
+    "token": "KYKTMYYG",
+    "pid": 2209087,
+    "title": "Eval Terminal UEFX"
+   },
+   "ok": true,
+   "detail": "cevap='KYKTMYYG'",
+   "ms": 3785.5,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00111196,
+   "input_tokens": 18318,
+   "output_tokens": 197,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "terminal-read",
+   "attempt": 2,
+   "vars": {
+    "token": "J3L9X2DV",
+    "pid": 2211000,
+    "title": "Eval Terminal GM74"
+   },
+   "ok": true,
+   "detail": "cevap='J3L9X2DV'",
+   "ms": 3592.2,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00107955,
+   "input_tokens": 18340,
+   "output_tokens": 123,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ui-click-button",
+   "attempt": 0,
+   "vars": {
+    "target": "Yeşil",
+    "pid": 2211936,
+    "title": "Eval Düğmeler 847T"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 4950.2,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0014655500000000004,
+   "input_tokens": 29048,
+   "output_tokens": 321,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ui-click-button",
+   "attempt": 1,
+   "vars": {
+    "target": "İncir",
+    "pid": 2214574,
+    "title": "Eval Düğmeler Y7U3"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 4539.4,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0015294500000000001,
+   "input_tokens": 29509,
+   "output_tokens": 253,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ui-click-button",
+   "attempt": 2,
+   "vars": {
+    "target": "Lacivert",
+    "pid": 2216485,
+    "title": "Eval Düğmeler EHGX"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 5085.5,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.0016197200000000003,
+   "input_tokens": 29630,
+   "output_tokens": 384,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ui-form-fill",
+   "attempt": 0,
+   "vars": {
+    "name": "Öykü Işık",
+    "city": "Ankara",
+    "default_city": "İstanbul",
+    "pid": 2217579,
+    "title": "Eval Form 7KLL"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 13553.5,
+   "is_error": false,
+   "turns": 6,
+   "cost_usd": 0.0027156100000000002,
+   "input_tokens": 65481,
+   "output_tokens": 1141,
+   "tool_calls": 5,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 2,
+    "pc_eye_click_ui": 2
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "ui-form-fill",
+   "attempt": 1,
+   "vars": {
+    "name": "Doğan Yıldız",
+    "city": "Şanlıurfa",
+    "default_city": "Muğla",
+    "pid": 2226861,
+    "title": "Eval Form F37W"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 6699.5,
+   "is_error": false,
+   "turns": 3,
+   "cost_usd": 0.00162521,
+   "input_tokens": 29148,
+   "output_tokens": 538,
+   "tool_calls": 2,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 1298,
+      "y": 723
+     },
+     {
+      "x": 438,
+      "y": 1541
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "ui-form-fill",
+   "attempt": 2,
+   "vars": {
+    "name": "İlkay Öztürk",
+    "city": "İstanbul",
+    "default_city": "Çanakkale",
+    "pid": 2229781,
+    "title": "Eval Form X2PL"
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 12453.3,
+   "is_error": false,
+   "turns": 5,
+   "cost_usd": 0.00238224,
+   "input_tokens": 53073,
+   "output_tokens": 920,
+   "tool_calls": 4,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 2,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": {
+    "cursor": [
+     {
+      "x": 438,
+      "y": 1541
+     },
+     {
+      "x": 923,
+      "y": 1462
+     }
+    ],
+    "active_class": "com.anthropic.Claude",
+    "active_changed": false,
+    "agent_leak": false
+   }
+  },
+  {
+   "task": "web-form-fill",
+   "attempt": 0,
+   "vars": {
+    "name": "Ilgın Öztürk",
+    "city": "Çanakkale",
+    "default_city": "Ankara",
+    "title": "Eval Web Form LH36",
+    "pid": 2238637
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 8619.5,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.0023857799999999997,
+   "input_tokens": 45534,
+   "output_tokens": 672,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-form-fill",
+   "attempt": 1,
+   "vars": {
+    "name": "Ilgın Işık",
+    "city": "Çanakkale",
+    "default_city": "Şanlıurfa",
+    "title": "Eval Web Form JWUR",
+    "pid": 2243508
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 7745.5,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00232512,
+   "input_tokens": 45361,
+   "output_tokens": 591,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-form-fill",
+   "attempt": 2,
+   "vars": {
+    "name": "Çağrı Doğru",
+    "city": "Çanakkale",
+    "default_city": "Şanlıurfa",
+    "title": "Eval Web Form 9UL6",
+    "pid": 2247773
+   },
+   "ok": true,
+   "detail": "ok",
+   "ms": 7091.1,
+   "is_error": false,
+   "turns": 4,
+   "cost_usd": 0.00224554,
+   "input_tokens": 45238,
+   "output_tokens": 459,
+   "tool_calls": 3,
+   "tools": {
+    "pc_eye_snapshot": 1,
+    "pc_eye_run": 1,
+    "pc_eye_click_ui": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-table-read",
+   "attempt": 0,
+   "vars": {
+    "item": "Kalem",
+    "price": "180,84 TL",
+    "title": "Eval Fiyatlar JTV6",
+    "pid": 2254600
+   },
+   "ok": true,
+   "detail": "cevap='180,84 TL'",
+   "ms": 4084.9,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00152397,
+   "input_tokens": 20145,
+   "output_tokens": 302,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-table-read",
+   "attempt": 1,
+   "vars": {
+    "item": "Makas",
+    "price": "121,52 TL",
+    "title": "Eval Fiyatlar YAL9",
+    "pid": 2257490
+   },
+   "ok": true,
+   "detail": "cevap='121,52 TL'",
+   "ms": 3684.0,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00147106,
+   "input_tokens": 20117,
+   "output_tokens": 207,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "web-table-read",
+   "attempt": 2,
+   "vars": {
+    "item": "Defter",
+    "price": "183,86 TL",
+    "title": "Eval Fiyatlar K63G",
+    "pid": 2262199
+   },
+   "ok": true,
+   "detail": "cevap='183,86 TL'",
+   "ms": 4107.8,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00149175,
+   "input_tokens": 20107,
+   "output_tokens": 252,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_snapshot": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "xray-port",
+   "attempt": 0,
+   "vars": {
+    "marker": "eval-svc-lrec",
+    "port": "41831",
+    "pid": 2265226
+   },
+   "ok": true,
+   "detail": "cevap='41831'",
+   "ms": 4350.8,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00115344,
+   "input_tokens": 18253,
+   "output_tokens": 309,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_processes": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "xray-port",
+   "attempt": 1,
+   "vars": {
+    "marker": "eval-svc-egyj",
+    "port": "20176",
+    "pid": 2266587
+   },
+   "ok": true,
+   "detail": "cevap='20176'",
+   "ms": 4171.8,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00116094,
+   "input_tokens": 18253,
+   "output_tokens": 324,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_processes": 1
+   },
+   "user_disturbed": false
+  },
+  {
+   "task": "xray-port",
+   "attempt": 2,
+   "vars": {
+    "marker": "eval-svc-je87",
+    "port": "36141",
+    "pid": 2267131
+   },
+   "ok": true,
+   "detail": "cevap='36141'",
+   "ms": 4585.9,
+   "is_error": false,
+   "turns": 2,
+   "cost_usd": 0.00118813,
+   "input_tokens": 18248,
+   "output_tokens": 380,
+   "tool_calls": 1,
+   "tools": {
+    "pc_eye_processes": 1
+   },
+   "user_disturbed": false
+  }
+ ],
+ "user_disturbed_runs": 13,
+ "agent_leak_runs": 0
+}

@@ -53,6 +53,7 @@ fn stop_file(session: Option<&str>) -> PathBuf {
 
 /// `session` verilmezse bütün ajanlar durur (kullanıcının masaüstü ve tüm oturumlar).
 pub fn stop(session: Option<&str>) -> Result<()> {
+    session.map_or(Ok(()), crate::session::check_name)?;
     let path = stop_file(session);
     if let Some(dir) = path.parent() {
         if session.is_some() && !dir.is_dir() {
@@ -65,6 +66,7 @@ pub fn stop(session: Option<&str>) -> Result<()> {
 }
 
 pub fn resume(session: Option<&str>) -> Result<()> {
+    session.map_or(Ok(()), crate::session::check_name)?;
     match std::fs::remove_file(stop_file(session)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
@@ -231,25 +233,41 @@ fn plain(s: &str) -> String {
         .collect()
 }
 
-fn irreversible(label: &str) -> bool {
-    plain(label).split(|c: char| !c.is_alphanumeric()).any(|word| {
-        IRREVERSIBLE.iter().any(|w| {
-            // Kısa kökler ("sil", "pay", "ode") yalnız bilinen eklerle: "silgi", "payda", "odev" değil.
-            word == *w
-                || (w.len() > 4 && word.starts_with(w))
-                || (*w == "sil" && ["silin", "silme", "siliyor"].iter().any(|p| word.starts_with(p)))
+/// Kısa köklerin çekimleri tek tek sayılır: "silgi", "payda", "ödev", "postala" eşleşmesin.
+const SHORT_FORMS: &[&str] = &[
+    "silin", "silme", "siliyor", "sildi", "silip", "silel", "silece", "odeyi", "odeye", "odeni", "odendi", "odeniyor",
+    "sending", "sends", "posting", "posts", "buying", "paying", "pays",
+];
+
+/// Etiketteki geri alınamaz sözcük (`plain` biçiminde).
+fn irreversible(label: &str) -> Option<String> {
+    plain(label)
+        .split(|c: char| !c.is_alphanumeric())
+        .find(|word| {
+            IRREVERSIBLE.iter().any(|w| word == w || (w.len() > 4 && word.starts_with(w)))
+                || SHORT_FORMS.iter().any(|p| word.starts_with(p))
         })
-    })
+        .map(str::to_string)
+}
+
+/// Bildirimde gösterilecek etiket: boşlukla uzatılan ya da kırpılan metin tehlikeli sözcüğü saklayamaz.
+fn shown_label(label: &str, word: &str) -> String {
+    let flat = label.split(|c: char| c.is_whitespace() || c.is_control()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= 80 {
+        return flat;
+    }
+    format!("{}… (içinde “{}” geçiyor)", flat.chars().take(80).collect::<String>(), word.chars().take(30).collect::<String>())
 }
 
 /// `--confirm` açıkken geri alınamaz görünen düğmeye basmadan önce kullanıcıya bildirimle sorulur.
 /// Yanıt yoksa ya da bildirim gösterilemiyorsa reddedilir. Yalnız adı bilinen hedefleri kapsar:
 /// çıplak koordinat tıklaması ve Enter adsızdır.
 pub fn confirm(label: &str) -> Result<()> {
-    if !confirm_enabled() || !irreversible(label) {
+    if !confirm_enabled() {
         return Ok(());
     }
-    let shown: String = label.chars().filter(|c| !c.is_control()).take(80).collect();
+    let Some(word) = irreversible(label) else { return Ok(()) };
+    let shown = shown_label(label, &word);
     let refused = |why: &str| anyhow!("CONFIRM_REFUSED: `{}` için kullanıcı onayı alınamadı ({}). Yeniden deneme, kullanıcıya sor", shown, why);
     let mut child = std::process::Command::new("notify-send")
         .args(["-u", "critical", "-a", "pc-eye", "-t", &CONFIRM_WAIT_MS.to_string(), "--wait"])
@@ -295,22 +313,22 @@ pub fn log_path() -> Option<PathBuf> {
     Some(base.join("pc-eye").join("actions.jsonl"))
 }
 
+const SECRET: &[&str] = &["text", "set_text", "dialog_text", "code", "value", "data", "type", "args"];
+
 /// Yazılan metin, kod ve değerler uzunluklarıyla değişir; hedef adları ve tuşlar kalır.
 pub fn mask(v: &Value) -> Value {
-    const SECRET: &[&str] = &["text", "set_text", "dialog_text", "code", "value", "data", "type", "args"];
     match v {
         Value::Object(o) => Value::Object(
             o.iter()
                 .map(|(k, x)| {
                     let m = match x {
                         Value::String(s) if k == "url" => json!(crate::browser::mask_url(s)),
-                        Value::Object(_) | Value::Array(_) if k != "args" => mask(x),
                         Value::Null | Value::Bool(_) => x.clone(),
                         _ if SECRET.contains(&k.as_str()) => {
                             let n = x.as_str().map_or_else(|| x.to_string().chars().count(), |s| s.chars().count());
                             json!(format!("‹{} karakter›", n))
                         }
-                        _ => x.clone(),
+                        _ => mask(x),
                     };
                     (k.clone(), m)
                 })
@@ -342,16 +360,25 @@ pub fn record(tool: &str, args: &Value, ms: u64, error: Option<&str>) {
 
 /// Hata iletisi yazılan metni yineleyebilir: argümandaki gizli dizgiler iletiden çıkarılır.
 fn scrub(message: &str, args: &Value) -> String {
-    fn collect(v: &Value, masked: &Value, out: &mut Vec<String>) {
-        match (v, masked) {
-            (Value::String(a), Value::String(b)) if a != b && a.chars().count() > 2 => out.push(a.clone()),
-            (Value::Object(a), Value::Object(b)) => a.iter().for_each(|(k, x)| collect(x, &b[k], out)),
-            (Value::Array(a), Value::Array(b)) => a.iter().zip(b).for_each(|(x, y)| collect(x, y, out)),
+    fn collect(v: &Value, secret: bool, out: &mut Vec<String>) {
+        match v {
+            Value::Object(o) => o.iter().for_each(|(k, x)| match x {
+                Value::String(u) if k == "url" => {
+                    out.push(u.clone());
+                    out.extend(u.split(['?', '&', '#']).skip(1).filter_map(|p| p.split_once('=')).map(|(_, v)| v.to_string()));
+                }
+                _ => collect(x, secret || SECRET.contains(&k.as_str()), out),
+            }),
+            Value::Array(a) => a.iter().for_each(|x| collect(x, secret, out)),
+            Value::String(s) if secret => out.push(s.clone()),
+            Value::Number(n) if secret => out.push(n.to_string()),
             _ => {}
         }
     }
     let mut secrets = Vec::new();
-    collect(args, &mask(args), &mut secrets);
+    collect(args, false, &mut secrets);
+    // Bir iki karakterlik parçalar her yerde geçer; iletiyi okunmaz yapardı.
+    secrets.retain(|s| s.chars().count() > 2);
     secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
     secrets.iter().fold(message.to_string(), |m, s| m.replace(s.as_str(), "‹gizli›"))
 }
@@ -360,6 +387,16 @@ fn append(path: &std::path::Path, line: &str) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     if let Some(dir) = path.parent() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    }
+    // Döndürme kilitli: iki sunucu aynı anda döndürürse ikincisi yeni dosyayı eskisinin üstüne taşırdı.
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path.with_extension("jsonl.lock"))?;
+    if unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&lock), libc::LOCK_EX) } != 0 {
+        return Err(std::io::Error::last_os_error());
     }
     if path.metadata().map_or(false, |m| m.len() > LOG_MAX_BYTES) {
         std::fs::rename(path, path.with_extension("jsonl.1"))?;
@@ -456,12 +493,15 @@ mod tests {
 
     #[test]
     fn irreversible_words() {
-        for l in ["Sil", "Kalıcı olarak SİL", "Satın Al", "Öde", "Gönder", "Delete file", "Place order", "Siparişi onayla", "Pay now"] {
-            assert!(irreversible(l), "{}", l);
+        for l in ["Sil", "Kalıcı olarak SİL", "Satın Al", "Öde", "Gönder", "Delete file", "Place order", "Siparişi onayla", "Pay now", "Sending email", "Ödeyin", "Sildi", "Buying"] {
+            assert!(irreversible(l).is_some(), "{}", l);
         }
         for l in ["Silgi", "Tamam", "Ödev", "Payda", "Kaydet", "Postala defteri", "Border", ""] {
-            assert!(!irreversible(l), "{}", l);
+            assert!(irreversible(l).is_none(), "{}", l);
         }
+        let padded = format!("Taslağı kaydet{}Tümünü sil", " ".repeat(90));
+        assert_eq!(shown_label(&padded, "sil"), "Taslağı kaydet Tümünü sil");
+        assert!(shown_label(&format!("{} sil", "a ".repeat(60)), "sil").contains("“sil”"));
     }
 
     #[test]
@@ -475,5 +515,22 @@ mod tests {
         assert!(!out.contains("gizli-deger"), "{}", out);
         assert!(out.contains("Parola") && out.contains("Tamam") && out.contains("Kate"));
         assert!(!scrub("`gizli-deger` yazılamadı", &args).contains("gizli-deger"));
+        for (args, secret) in [
+            (json!({"args": {"q": "gizli-deger"}}), "gizli-deger"),
+            (json!({"args": ["gizli-deger"]}), "gizli-deger"),
+            (json!({"data": ["gizli-deger"]}), "gizli-deger"),
+            (json!({"code": 482913}), "482913"),
+            (json!({"url": "https://a.b/?t=gizli-deger"}), "gizli-deger"),
+        ] {
+            assert!(!mask(&args).to_string().contains(secret), "{}", args);
+            assert!(!scrub(&format!("hata: {}", secret), &args).contains(secret), "{}", args);
+        }
+    }
+
+    #[test]
+    fn session_names_cannot_escape() {
+        for n in ["..", "/tmp", "a/b", ""] {
+            assert!(stop(Some(n)).is_err() && resume(Some(n)).is_err(), "{}", n);
+        }
     }
 }

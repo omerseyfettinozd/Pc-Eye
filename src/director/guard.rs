@@ -111,11 +111,16 @@ fn protected_top(win: &WindowInfo) -> Result<()> {
 
 /// Odaktaki pencere korumasız olsa da tıklanan (x, y) noktası korumalı bir pencerenin üzerinde olabilir.
 pub fn enforce_point_guard(x: i64, y: i64, allow_protected: bool) -> Result<()> {
+    crate::director::cancel::check()?;
     let scoped = crate::director::control::scoped();
+    let desktop = capture_desktop_state()?;
+    // Hedef denetiminden sonra açılmış bir parola/kilit penceresi de girdi almasın.
+    if desktop.auth_guard_tripped {
+        return Err(anyhow!("AUTH_GUARD_REFUSED: {}", desktop.auth_guard_reason.as_deref().unwrap_or_default()));
+    }
     if allow_protected && !scoped {
         return Ok(());
     }
-    let desktop = capture_desktop_state()?;
     let active_ws: Vec<i64> = desktop
         .monitors
         .iter()

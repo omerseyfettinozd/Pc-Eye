@@ -1,0 +1,14 @@
+{
+  "id": "cua-video-player",
+  "scene": "cua_basic",
+  "cua": "video-player",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "cua-spreadsheet-cell",
+  "scene": "cua_basic",
+  "cua": "spreadsheet-cell",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

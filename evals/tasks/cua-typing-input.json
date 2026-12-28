@@ -1,0 +1,14 @@
+{
+  "id": "cua-typing-input",
+  "scene": "cua_basic",
+  "cua": "typing-input",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

@@ -1014,22 +1014,53 @@ pub fn settle_after_input() {
     let _ = crate::director::wait::wait_for_condition("visual_settle", None, active.as_deref(), 300);
 }
 
-/// Klavye kısayolu veya tuş kombinasyonu gönderir (`ctrl+l`, `Return`, `Escape`, `ctrl+shift+t` vb.).
+/// `"Tab Tab Return"` ve `"Right*9"` yazımlarını basılacak kombinasyonlara açar; `ctrl + a` tek kombinasyondur.
+fn key_sequence(keys: &str) -> Result<Vec<String>> {
+    const MAX_PRESSES: usize = 200;
+    let mut joined = keys.trim().to_string();
+    while joined.contains(" +") || joined.contains("+ ") {
+        joined = joined.replace(" +", "+").replace("+ ", "+");
+    }
+    let mut out = Vec::new();
+    for part in joined.split_whitespace() {
+        let (combo, count) = match part.rsplit_once('*') {
+            Some((c, n)) if !c.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+                (c, n.parse::<usize>().unwrap_or(usize::MAX))
+            }
+            _ => (part, 1),
+        };
+        if count == 0 || count > MAX_PRESSES || out.len() + count > MAX_PRESSES {
+            return Err(anyhow!("tek çağrıda 1-{} tuş basılabilir: {}", MAX_PRESSES, keys));
+        }
+        out.extend(std::iter::repeat(combo.to_string()).take(count));
+    }
+    if out.is_empty() {
+        return Err(anyhow!("tuş adı boş"));
+    }
+    Ok(out)
+}
+
+/// Klavye kısayolu veya tuş kombinasyonu gönderir (`ctrl+l`, `Return`, `Escape`, `ctrl+shift+t` vb.);
+/// boşlukla ayrılan ya da `*N` ile çoğaltılan tuşlar sırayla basılır.
 pub fn press_key_combo(
     combo: &str,
     window_addr: Option<&str>,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    let presses = key_sequence(combo)?;
     let target = focus_for_keyboard(window_addr, allow_protected)?;
-    verify_keyboard_target(target.as_deref(), allow_protected)?;
-
-    if active_window_is_xwayland() {
-        if let Err(e) = X11Keyboard::connect().and_then(|kb| kb.send_combo(combo)) {
-            eprintln!("pc-eye: X11 tuş yolu başarısız ({e:#}); Wayland sanal klavyesine düşülüyor");
-            WaylandVirtualInput::connect()?.send_key_combo(combo)?;
+    for (i, press) in presses.iter().enumerate() {
+        // Önceki tuş odağı başka pencereye geçirmiş olabilir (ör. Return bir iletişim kutusu açtı).
+        verify_keyboard_target(target.as_deref(), allow_protected)
+            .with_context(|| format!("{}/{} tuş basıldı", i, presses.len()))?;
+        if active_window_is_xwayland() {
+            if let Err(e) = X11Keyboard::connect().and_then(|kb| kb.send_combo(press)) {
+                eprintln!("pc-eye: X11 tuş yolu başarısız ({e:#}); Wayland sanal klavyesine düşülüyor");
+                WaylandVirtualInput::connect()?.send_key_combo(press)?;
+            }
+        } else {
+            WaylandVirtualInput::connect()?.send_key_combo(press)?;
         }
-    } else {
-        WaylandVirtualInput::connect()?.send_key_combo(combo)?;
     }
 
     Ok(ActionReceipt {
@@ -1771,6 +1802,20 @@ fn parse_registry_globals(buf: &[u8]) -> Vec<WlGlobal> {
 #[cfg(test)]
 mod evdev_tests {
     use super::*;
+
+    #[test]
+    fn key_sequence_expands_repeats_and_keeps_chords() {
+        let seq = |k: &str| super::key_sequence(k).unwrap();
+        assert_eq!(seq("ctrl+shift+p"), ["ctrl+shift+p"]);
+        assert_eq!(seq("ctrl + a"), ["ctrl+a"]);
+        assert_eq!(seq("Tab Tab Return"), ["Tab", "Tab", "Return"]);
+        assert_eq!(seq("Home Right*3"), ["Home", "Right", "Right", "Right"]);
+        assert_eq!(seq("*"), ["*"]);
+        assert!(super::key_sequence("Right*0").is_err());
+        assert!(super::key_sequence("Right*99999999999999999999").is_err());
+        assert!(super::key_sequence("a*150 b*150").is_err());
+        assert!(super::key_sequence("  ").is_err());
+    }
 
     #[test]
     fn evdev_codes_match_us_qwerty() {

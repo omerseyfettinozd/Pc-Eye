@@ -583,8 +583,17 @@ fn start_unchecked(name: &str, mode: &str) -> Result<Value> {
     let want: Vec<i64> = mode.split('x').filter_map(|n| n.parse().ok()).collect();
     let mut last_err = anyhow!("iç Hyprland açılmadı");
     let mut launched_instance = None;
+    let tag = format!(
+        "{}-{}-{}",
+        name,
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    );
+    // Hyprland'den önce açılır: iç örneğin kendi başlattığı uygulamalar da bu yola bağlansın.
+    let a11y = start_a11y_bus(&dir, &tag);
+    let a11y_addr = a11y.as_ref().map(|(addr, _)| addr.as_str());
     for _attempt in 0..START_ATTEMPTS {
-        match launch_instance(name, &cfg, &workspace, &want) {
+        match launch_instance(&cfg, &workspace, &want, &tag, a11y_addr) {
             Ok(v) => {
                 launched_instance = Some(v);
                 break;
@@ -592,7 +601,8 @@ fn start_unchecked(name: &str, mode: &str) -> Result<Value> {
             Err(e) => last_err = e,
         }
     }
-    let Some((signature, pid, wayland_display, tag, size)) = launched_instance else {
+    let Some((signature, pid, wayland_display, size)) = launched_instance else {
+        stop_a11y_bus(&json!({ "a11y_bus": a11y_addr, "tag": tag }));
         let _ = manage_display("remove", Some(&output), None, None, None);
         return Err(last_err);
     };
@@ -602,6 +612,8 @@ fn start_unchecked(name: &str, mode: &str) -> Result<Value> {
     let info = json!({
         "name": name,
         "backend": "hyprland",
+        "a11y_bus": a11y.as_ref().map(|(addr, _)| addr.clone()),
+        "a11y_pid": a11y.as_ref().map(|(_, pid)| *pid),
         "audio_sink": audio_module.map(|_| audio_sink.clone()),
         "audio_module": audio_module,
         "signature": signature,
@@ -621,23 +633,19 @@ fn start_unchecked(name: &str, mode: &str) -> Result<Value> {
 
 /// İç örneği başlatır ve ekranı istenen boyuta gelene kadar bekler; gelmezse örneği kapatır.
 fn launch_instance(
-    name: &str,
     cfg: &std::path::Path,
     workspace: &str,
     want: &[i64],
-) -> Result<(String, i64, String, String, Value)> {
+    tag: &str,
+    a11y_addr: Option<&str>,
+) -> Result<(String, i64, String, Value)> {
     let before = instance_dirs();
-    let tag = format!(
-        "{}-{}-{}",
-        name,
-        std::process::id(),
-        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
-    );
+    let a11y = a11y_addr.map(|a| format!("AT_SPI_BUS_ADDRESS='{}' ", a)).unwrap_or_default();
     hypr_dispatch_cmd(&HyprDispatch::ExecSilent {
-        command: format!("{}={} HYPRLAND_NO_SD_NOTIFY=1 Hyprland -c '{}'", TAG_VAR, tag, cfg.display()),
+        command: format!("{}={} {}HYPRLAND_NO_SD_NOTIFY=1 Hyprland -c '{}'", TAG_VAR, tag, a11y, cfg.display()),
         workspace: workspace.to_string(),
     })?;
-    let (signature, pid, wayland_display) = wait_new_instance(&before, &tag)?;
+    let (signature, pid, wayland_display) = wait_new_instance(&before, tag)?;
 
     let start = Instant::now();
     let mut size = Value::Null;
@@ -663,7 +671,7 @@ fn launch_instance(
         {
             size = json!([m["width"], m["height"]]);
             if want.len() == 2 && m["width"] == want[0] && m["height"] == want[1] {
-                return Ok((signature, pid, wayland_display, tag, size));
+                return Ok((signature, pid, wayland_display, size));
             }
         }
         thread::sleep(Duration::from_millis(100));

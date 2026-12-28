@@ -28,6 +28,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.request
 import time
@@ -69,7 +70,22 @@ PIXEL_SYSTEM = (
 # Dış rakip (F10): wayland-mcp (alex-oleshkevich, v0.5.2, kaynaktan derlenmiş). Aynı model ve görevler;
 # sahne aynı yalıtılmış oturumda (iç içe Hyprland: wlroots yakalama/girdi protokolleri). Rakibin
 # "host" hedefi o oturumdur; kullanıcının ekranına erişimi yoktur.
-RIVAL_BIN = {"wayland-mcp": str(Path.home() / ".local/share/pc-eye/rivals/wayland-mcp")}
+RIVALS_DIR = Path.home() / ".local/share/pc-eye/rivals"
+RIVAL_BIN = {"wayland-mcp": str(RIVALS_DIR / "wayland-mcp")}
+# F13 (2026-12-29): `rival_sandbox.py` içinde koşar; kullanıcının masaüstünü, ağını, uinput'unu görmezler.
+# (görünecek klasör, komut, ek ortam)
+SANDBOXED_RIVALS = {
+    "computer-use-linux": (RIVALS_DIR / "cul", ["computer-use-linux-x86_64-unknown-linux-gnu", "mcp"], []),
+    "hypruse": (RIVALS_DIR / "hypruse/venv", ["bin/hypruse"], []),
+    "cua-driver": (RIVALS_DIR / "cua/x", ["cua-driver", "mcp", "--foreground"],
+                   ["CUA_DRIVER_RS_TELEMETRY_ENABLED=0", "CUA_DRIVER_RS_UPDATE_CHECK=0",
+                    "HYPRLAND_INSTANCE_SIGNATURE=", "XDG_CURRENT_DESKTOP=sway"]),
+}
+SANDBOXED_RIVAL_SYSTEM = (
+    "Bir masaüstü otomasyon ölçüm görevindesin. Bilgisayarı yalnız sana verilen MCP araçlarıyla kullan. "
+    "Görev uygulaması şu an bağlı olduğun masaüstünde açık. "
+    "Görevi bitirince yanıtının son satırına `CEVAP: <değer>` yaz; sorulan bir değer yoksa `CEVAP: tamam` yaz."
+)
 RIVAL_SYSTEM = (
     "Bir masaüstü otomasyon ölçüm görevindesin. Bilgisayarı yalnız sana verilen MCP araçlarıyla kullan. "
     "Görev uygulaması şu an bağlı olduğun masaüstünde (hedef: host) açık; sandbox başlatma. "
@@ -79,8 +95,8 @@ SCENE_WAYLAND = None
 
 # Web rakipleri (2026-11-16): aynı model, aynı sayfalar. Sayfa, pc-eye'da olduğu gibi ÖNCEDEN açıktır:
 # harness başsız Chrome'u görev adresiyle başlatır, rakip CDP ile ona bağlanır (gezinme turu harcamaz).
-WEB_RIVAL_DIR = Path.home() / ".local/share/pc-eye/rivals/web"
-AGENT_BROWSER_BIN = Path.home() / ".npm/_npx/ad6c181e5b604bdb/node_modules/agent-browser/bin/agent-browser-linux-x64"
+WEB_RIVAL_DIR = RIVALS_DIR / "web-2026-12"
+AGENT_BROWSER_BIN = WEB_RIVAL_DIR / "node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser"
 WEB_RIVALS = ("playwright-mcp", "agent-browser")
 # Claude in Chrome: `claude --chrome` kullanıcının GERÇEK Chrome'unda (eklenti + oturum) çalışır; sayfa
 # önceden açılamaz (araç yalnız kendi sekme grubundaki sekmeleri kullanır), ajan sekmeyi kendi açar.
@@ -323,6 +339,15 @@ class Sandbox:
             except (OSError, ValueError):
                 return False
             return bool(state) and state[0] != "Z"
+
+        # Uygulamanın kendi açtığı pencereler (Dolphin'in açtığı Konsole gibi) sonraki sahneye sızmasın.
+        # Yalnız ajan oturumunda: orada kullanıcının penceresi olmaz.
+        if self.session and (SCENE_HYPR_SIG or SCENE_WM_IPC):
+            try:
+                left = {c["pid"] for c in hyprctl_json("clients", scene=True) or []}
+            except (OSError, ValueError):
+                left = set()
+            self.pids += [p for p in left if p > 1 and p not in self.pids]
 
         for pid in self.pids:
             send(pid, signal.SIGTERM)
@@ -591,9 +616,34 @@ def scene_web_table(sb, rng, work):
 
 # KDE uygulamaları kullanıcının ayarlarını, son oturumlarını ve açık sekmelerini yüklemesin;
 # Qt erişilebilirliği her zaman açık.
-def isolated_env(work):
+BUS_CONFIG = """<busconfig><type>session</type><listen>unix:path={sock}</listen>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/>
+<allow own="*"/></policy></busconfig>"""
+
+
+def private_bus(sb, work):
+    """Servis başlatmayan özel D-Bus.
+
+    KDE uygulamaları kullanıcının D-Bus'ında kded6'yı başlatıyordu; o da kullanıcının GTK ayar
+    dosyalarını (yazı DPI'ı, imleç boyu) yeniden yazdı.
+    """
+    sock = Path(tempfile.mkdtemp(prefix="pceye-bus-")) / "bus"
+    conf = work / "bus.conf"
+    conf.write_text(BUS_CONFIG.format(sock=sock), encoding="utf-8")
+    p = sb.spawn(["dbus-daemon", f"--config-file={conf}", "--nofork"])
+    sb.cleanups.append(lambda: shutil.rmtree(sock.parent, ignore_errors=True))
+    deadline = time.time() + 5
+    while not sock.exists():
+        if p.poll() is not None or time.time() > deadline:
+            raise RuntimeError("özel D-Bus açılmadı")
+        time.sleep(0.02)
+    return f"unix:path={sock}"
+
+
+def isolated_env(sb, work):
     base = work / "xdg"
-    env = {"QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1", "QT_ACCESSIBILITY": "1"}
+    env = {"QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1", "QT_ACCESSIBILITY": "1",
+           "DBUS_SESSION_BUS_ADDRESS": private_bus(sb, work)}
     for var, sub in (("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
                      ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state")):
         (base / sub).mkdir(parents=True, exist_ok=True)
@@ -759,6 +809,17 @@ def scene_web_url(sb, rng, work):
                   "word": token(rng, 6), "upload_path": str(up), "upload_name": up.name})
 
 
+def scene_cua_basic(sb, rng, work):
+    """Rakibin (trycua/cua) kendi temel görevleri: metin, sayfa ve denetim onlardan (bkz. cua_basic.py)."""
+    import cua_basic
+    global LAST_URL
+    task, session, LAST_URL, evaluate = cua_basic.open_task(CURRENT_TASK["cua"], rng)
+    sb.cleanups.append(session.server.shutdown)
+    window, pid = open_in_firefox(sb, work, LAST_URL, None)
+    return Scene({"title": session.title, "desc": task.description, "window": window, "pid": pid},
+                 extra={"evaluate": evaluate})
+
+
 def scene_wizard(sb, rng, work):
     packages = rng.sample(["metin-editoru", "goruntu-araci", "yedekleme", "ag-izleyici", "ses-kaydedici",
                            "pdf-okuyucu", "takvim"], 5)
@@ -785,7 +846,7 @@ def scene_dolphin(sb, rng, work):
     src = target_dir / f"rapor-{tok}.txt"
     content = f"rapor içeriği {token(rng, 8)}"
     src.write_text(content, encoding="utf-8")
-    window, pid = sb.launch_window(["dolphin", "--new-window", str(root)], env=isolated_env(work), timeout_ms=15000)
+    window, pid = sb.launch_window(["dolphin", "--new-window", str(root)], env=isolated_env(sb, work), timeout_ms=15000)
     return Scene({"title": root.name, "window": window, "pid": pid, "file": src.name,
                   "src": str(src), "dest": str(root / "Arşiv" / src.name), "content": content})
 
@@ -798,7 +859,7 @@ def scene_kate(sb, rng, work):
     (folder / name).write_text(original, encoding="utf-8")
     line = f"Karar: {rng.choice(['bütçe onaylandı', 'tarih ertelendi', 'ekip büyüyecek'])} ({token(rng, 4)})"
     new_name = f"ozet-{token(rng, 4).lower()}.txt"
-    window, pid = sb.launch_window(["kate", "-n", str(folder / name)], env=isolated_env(work), timeout_ms=15000)
+    window, pid = sb.launch_window(["kate", "-n", str(folder / name)], env=isolated_env(sb, work), timeout_ms=15000)
     return Scene({"title": name, "window": window, "pid": pid, "file": name, "line": line,
                   "new_name": new_name, "new_path": str(folder / new_name), "folder": str(folder),
                   "first_line": original.splitlines()[0]})
@@ -851,6 +912,7 @@ def scene_download_wait(sb, rng, work):
 
 
 SCENES = {
+    "cua_basic": scene_cua_basic,
     "events": scene_events,
     "download_wait": scene_download_wait,
     "youtube": scene_youtube,
@@ -976,6 +1038,8 @@ def check_task(check, scene, final_text=None):
         return check_out_json(scene.out, expect)
     if check["type"] == "answer":
         return check_answer(final_text, expect)
+    if check["type"] == "cua":
+        return scene.extra["evaluate"]()
     if check["type"] == "none":  # yalnız probe adımlarının beklentileri belirler
         return True, "ok"
     raise ValueError(f"bilinmeyen denetim türü: {check['type']}")
@@ -1151,6 +1215,17 @@ def run_agent(task, scene, sb, work, args, transcript):
         renv = {"WAYLAND_DISPLAY": SCENE_WAYLAND}
         mcp.write_text(json.dumps({"mcpServers": {"rival": {"command": RIVAL_BIN[args.toolset], "args": [], "env": renv}}}))
         system, allowed, disallowed = RIVAL_SYSTEM, ["mcp__rival"], []
+    if args.toolset in SANDBOXED_RIVALS:
+        if not SCENE_WAYLAND or SCENE_WM_IPC:
+            raise RuntimeError("rakip araç seti iç içe Hyprland oturumu ister: PC_EYE_BACKEND=hyprland --session <ad>")
+        folder, rcmd, renv = SANDBOXED_RIVALS[args.toolset]
+        rargs = [str(Path(__file__).with_name("rival_sandbox.py")), "--session", args.session,
+                 "--path", str(folder), "--path", str(RIVALS_DIR / "wtype/x/usr/bin")]
+        for kv in renv:
+            rargs += ["--setenv", kv]
+        rargs += ["--", str(folder / rcmd[0]), *rcmd[1:]]
+        mcp.write_text(json.dumps({"mcpServers": {"rival": {"command": sys.executable, "args": rargs}}}))
+        system, allowed, disallowed = SANDBOXED_RIVAL_SYSTEM, ["mcp__rival"], []
     tools_flag = ""
     run_env = None
     extra_flags = []
@@ -1185,7 +1260,7 @@ def run_agent(task, scene, sb, work, args, transcript):
             mcp.write_text(json.dumps({"mcpServers": {}}))
             system += AGENT_BROWSER_SYSTEM
             allowed, tools_flag = ["Bash(agent-browser:*)"], "Bash"
-    if args.toolset in WEB_RIVALS or args.toolset == "claude-in-chrome":
+    if args.toolset in WEB_RIVALS or args.toolset == "claude-in-chrome" or args.toolset in SANDBOXED_RIVALS:
         pass
     elif BROWSER.endswith("bridge"):
         system += BRIDGE_SYSTEM
@@ -1345,7 +1420,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=300, help="agent görev süresi sınırı (sn)")
     ap.add_argument("--budget", type=float, default=1.0, help="agent görev başı $ sınırı")
     ap.add_argument("--no-save", action="store_true")
-    ap.add_argument("--toolset", choices=["full", "web", "pixels", "wayland-mcp", "playwright-mcp", "agent-browser", "claude-in-chrome"], default="full",
+    ap.add_argument("--toolset", choices=["full", "web", "pixels", *RIVAL_BIN, *SANDBOXED_RIVALS, *WEB_RIVALS, "claude-in-chrome"], default="full",
                     help="pixels: yalnız ekran görüntüsü + fare/klavye (rakip mimarisi kıyası)")
     ap.add_argument("--browser", choices=["atspi", "bridge", "chromium", "chromium-bridge"], default="atspi",
                     help="bridge: Firefox sahnelerine Pc-Eye Bridge eklentisi bağlanır (pc_eye_browser); chromium*: aynısı Chrome'da")
@@ -1353,6 +1428,11 @@ def main():
     args = ap.parse_args()
     global BROWSER
     BROWSER = args.browser
+    # Aynı anda koşan oturumlar birbirinin dosya olaylarını görüp `download-wait`i kaybediyordu.
+    if args.session:
+        global WATCH_DIR
+        WATCH_DIR = WATCH_DIR.with_name(f"watch-{args.session}")
+        WATCH_DIR.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("PCEYE_WATCH", str(WATCH_DIR))
 
     tasks = select_tasks(load_tasks(), args)

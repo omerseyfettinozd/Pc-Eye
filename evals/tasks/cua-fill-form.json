@@ -1,0 +1,14 @@
+{
+  "id": "cua-fill-form",
+  "scene": "cua_basic",
+  "cua": "fill-form",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

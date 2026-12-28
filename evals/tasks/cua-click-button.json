@@ -1,0 +1,14 @@
+{
+  "id": "cua-click-button",
+  "scene": "cua_basic",
+  "cua": "click-button",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

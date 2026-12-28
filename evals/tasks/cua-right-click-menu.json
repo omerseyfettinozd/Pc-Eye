@@ -1,0 +1,14 @@
+{
+  "id": "cua-right-click-menu",
+  "scene": "cua_basic",
+  "cua": "right-click-menu",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "cua-date-picker",
+  "scene": "cua_basic",
+  "cua": "date-picker",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

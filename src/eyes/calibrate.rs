@@ -98,9 +98,16 @@ fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-fn median(mut v: Vec<i64>) -> i64 {
+/// Kayma pencere boyunca sabittir: ölçümlerin yarıdan çoğu (en az ikisi) birbirini tutmuyorsa ya da
+/// değer ölçülebilir sınırı aşıyorsa kayma değil eşleştirme hatasıdır.
+fn consensus(mut v: Vec<i64>) -> Option<i64> {
     v.sort_unstable();
-    v[v.len() / 2]
+    let best = v
+        .iter()
+        .map(|&low| v.iter().copied().filter(|x| (low..=low + NOISE_PX).contains(x)).collect::<Vec<_>>())
+        .max_by_key(Vec::len)?;
+    let mid = best[best.len() / 2];
+    (best.len() >= 2 && best.len() * 2 > v.len() && mid.abs() <= MAX_SHIFT_PX).then_some(mid)
 }
 
 /// AT-SPI ve OCR elemanlarını adla eşleyip kaymayı tahmin eder (en az iki eşleşme gerekir).
@@ -127,15 +134,13 @@ pub fn estimate(atspi: &[UiElement], ocr: &[UiElement]) -> Option<(i64, i64)> {
         dys.push((oy + oh / 2) - (ay + ah / 2));
         // Yatay kayma yalnız metne sıkı oturan kutulardan: geniş düğmede metin ortalı, geniş
         // etikette sola yaslı; sol kenar karşılaştırması düğmelerde 239 px hayali kayma verdi.
-        if aw <= ow * 3 / 2 + 10 {
+        // Metinden dar kutu da ölçü değildir: onay kutusunun 14 px'lik kutusu, adını taşıyan yandaki
+        // yazıyla karşılaştırılınca bütün pencereye 76 px hayali kayma uygulanıyordu.
+        if aw <= ow * 3 / 2 + 10 && aw * 3 >= ow * 2 {
             tight_dx.push((ox + ow / 2) - (ax + aw / 2));
         }
     }
-    if dys.len() < 2 {
-        return None;
-    }
-    let dx = if tight_dx.len() >= 2 { median(tight_dx) } else { 0 };
-    Some((dx, median(dys)))
+    Some((consensus(tight_dx).unwrap_or(0), consensus(dys)?))
 }
 
 /// Pencereyi OCR ile ölçer ve kaymayı saklar. Dönüş: o anki kayıtlı kaymaya göre ek düzeltme.
@@ -257,6 +262,32 @@ mod tests {
         let atspi = vec![el("Elma", [0, 82, 506, 31], true), el("Armut", [512, 82, 508, 31], true)];
         let ocr = vec![el("Elma", [235, 90, 40, 15], false), el("Armut", [744, 90, 50, 15], false)];
         assert_eq!(estimate(&atspi, &ocr).map(|(dx, _)| dx), Some(0));
+    }
+
+    #[test]
+    fn checkbox_box_next_to_its_text_is_not_a_shift() {
+        // Firefox formu: onay kutusunun kutusu 14 px, adı sağındaki yazı; düğme yerinde.
+        let atspi = vec![
+            el("Bültene abone ol", [36, 149, 14, 14], true),
+            el("Gönder", [32, 221, 58, 22], true),
+            el("Sipariş formu", [32, 35, 1536, 43], true),
+        ];
+        let ocr = vec![
+            el("Bültene abone ol", [58, 148, 143, 18], false),
+            el("Gönder", [38, 226, 47, 13], false),
+            el("Sipariş formu", [33, 40, 238, 38], false),
+        ];
+        let (dx, dy) = estimate(&atspi, &ocr).unwrap();
+        assert!(dx.abs() <= NOISE_PX && dy.abs() <= NOISE_PX, "({}, {})", dx, dy);
+    }
+
+    #[test]
+    fn disagreeing_or_huge_shifts_are_rejected() {
+        assert_eq!(consensus(vec![0, 76]), None);
+        assert_eq!(consensus(vec![24, 26, 90]), Some(26));
+        assert_eq!(consensus(vec![0, 1, 40, 41]), None);
+        assert_eq!(consensus(vec![120, 121, 122]), None);
+        assert_eq!(consensus(vec![]), None);
     }
 
     #[test]

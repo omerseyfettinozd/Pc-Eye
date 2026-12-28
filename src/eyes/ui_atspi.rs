@@ -171,13 +171,20 @@ pub fn inspect_window_ui(
                 let generations_before = a11y_events::generations_snapshot();
                 // Dönem, tarama sürerken değişirse eski ağacı yazmamak için önceden okunur.
                 let epoch_before = a11y_events::action_epoch();
-                let (found, saw_document, services) =
+                let (found, saw_document, unplaced, services) =
                     atspi_bus::block_on(collect_atspi_elements_for_window(
                         &conn,
                         &win,
                         query_filter,
                         max_elements.max(10),
                     ));
+                // Firefox erişilebilirliği yeni açınca sayfa elemanları konumlarından önce gelir; hepsi
+                // boyutsuz diye eleniyor, ajan yalnız araç çubuğunu görüyordu. Konumlar ~0,3 sn'de gelir;
+                // gerçekten boyutsuz elemanlarla dolu sayfa takılmasın diye bekleme sınırlıdır.
+                if browser && saw_document && unplaced && started_at.elapsed() < LAYOUT_WAIT {
+                    std::thread::sleep(Duration::from_millis(60));
+                    continue;
+                }
                 elements = found;
                 // Belge varlığı filtreden bağımsız ölçülür: `--name "Ad Soyad"` gibi sorgular da beklemeli.
                 // Belge görüldü ama neredeyse boşsa (Firefox içerik erişilebilirliğini ilk sorguda
@@ -247,14 +254,15 @@ pub fn inspect_window_ui(
         }
     }
 
-    let sparse_page = browser_window && !page_loading && elements.iter().filter(|e| !e.name.is_empty()).count() < 3;
+    // Süzülmüş listede az eleman olağandır: 1-2 eşleşme "sayfa yükleniyor" diye geri çevriliyordu.
+    let sparse_page = browser_window && !page_loading && query_filter.is_none() && elements.iter().filter(|e| !e.name.is_empty()).count() < 3;
     let perception_mode = if page_loading || sparse_page {
         "at-spi2-page-loading".to_string()
     } else if used_ocr && atspi_count > 0 {
         "hybrid-atspi-ocr".to_string()
     } else if used_ocr {
         "ocr-semantic".to_string()
-    } else if !elements.is_empty() {
+    } else if !elements.is_empty() || (browser_window && query_filter.is_some()) {
         "at-spi2".to_string()
     } else if terminal_context.is_some() {
         "terminal-pty".to_string()
@@ -265,6 +273,10 @@ pub fn inspect_window_ui(
     let hint = match perception_mode.as_str() {
         _ if page_loading || sparse_page => Some(
             "Sayfa hâlâ yükleniyor (belge erişilebilirlik ağacına gelmedi); kısa süre sonra tekrar bak ya da `wait ui_match` ile bekle."
+                .to_string(),
+        ),
+        "at-spi2" if elements.is_empty() => Some(
+            "Bu sorguya uyan eleman yok. Başka bir sözcükle ya da sorgusuz bak; sayfa değişiyorsa `wait ui_match` ile bekle."
                 .to_string(),
         ),
         "at-spi2" => Some(
@@ -529,12 +541,16 @@ fn tops_for_title(tops: &[(String, String)], title: &str) -> Vec<String> {
     pick(&|n| !n.trim().is_empty() && (title.contains(n) || n.contains(title)))
 }
 
+/// Yeni açılan sayfada eleman konumlarının gelmesi için en uzun bekleme.
+const LAYOUT_WAIT: Duration = Duration::from_millis(1000);
+
+/// Dönüş: elemanlar, belge içeriği görüldü mü, belge elemanlarının çoğu henüz konumsuz mu, servisler.
 async fn collect_atspi_elements_for_window(
     conn: &zbus::Connection,
     win: &WindowInfo,
     query_filter: Option<&str>,
     max_elements: usize,
-) -> (Vec<UiElement>, bool, Vec<String>) {
+) -> (Vec<UiElement>, bool, bool, Vec<String>) {
     let root_children = atspi_bus::children(
         conn,
         "org.a11y.atspi.Registry",
@@ -542,7 +558,7 @@ async fn collect_atspi_elements_for_window(
     )
     .await;
     if root_children.is_empty() {
-        return (Vec::new(), false, Vec::new());
+        return (Vec::new(), false, false, Vec::new());
     }
 
     let cluster_pids = cluster_pids_cached(win.pid);
@@ -772,6 +788,7 @@ async fn collect_atspi_elements_for_window(
     };
 
     let mut elements = Vec::new();
+    let (mut placed, mut unplaced) = (0usize, 0usize);
     for ((service, node), (extents, description, value)) in candidates.into_iter().zip(details) {
         let container = if matches!(
             node.role.as_str(),
@@ -786,10 +803,11 @@ async fn collect_atspi_elements_for_window(
             None if matches!(node.role.as_str(), "table cell" | "cell" | "grid cell") => row_text(&node.path),
             None => None,
         };
-        let Some(([rx, ry, rw, rh], window_relative)) = extents else { continue };
-        if rw <= 2 || rh <= 2 {
-            continue;
+        let sized = extents.filter(|([_, _, w, h], _)| *w > 2 && *h > 2);
+        if node.in_document && !node.states.iter().any(|s| s == "offscreen") {
+            if sized.is_some() { placed += 1 } else { unplaced += 1 }
         }
+        let Some(([rx, ry, rw, rh], window_relative)) = sized else { continue };
         let (sx, sy) = if window_relative {
             (win.x + rx, win.y + ry)
         } else {
@@ -822,7 +840,7 @@ async fn collect_atspi_elements_for_window(
             break;
         }
     }
-    (elements, document_ready, services)
+    (elements, document_ready, unplaced > placed, services)
 }
 
 /// Fareyi hareket ettirmeden doğrudan D-Bus `org.a11y.atspi.Action.DoAction(0)` ile kontrolü tetikler.

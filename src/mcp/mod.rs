@@ -877,7 +877,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "pc_eye_input",
-            "description": "Raw mouse/keyboard: click, move, drag, scroll, type (Unicode), key (e.g. ctrl+shift+p).",
+            "description": "Raw mouse/keyboard: click, move, drag, scroll, type (Unicode), key (e.g. ctrl+shift+p; several: \"Home Right*9\").",
             "annotations": { "readOnlyHint": false, "destructiveHint": true },
             "inputSchema": { "type": "object", "required": ["op"], "properties": {
                 "op": { "type": "string", "description": "click | move | drag | scroll | type | key" },

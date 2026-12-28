@@ -1,0 +1,14 @@
+{
+  "id": "cua-drag-drop",
+  "scene": "cua_basic",
+  "cua": "drag-drop",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "cua-select-dropdown",
+  "scene": "cua_basic",
+  "cua": "select-dropdown",
+  "tags": [
+    "cua-basic",
+    "browser"
+  ],
+  "prompt": "Firefox'ta açık \"{title}\" sayfasında: {desc}",
+  "probe": [],
+  "check": {
+    "type": "cua"
+  }
+}

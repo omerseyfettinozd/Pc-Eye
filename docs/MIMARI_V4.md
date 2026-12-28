@@ -160,6 +160,8 @@ gerektiğinde ve görünür biçimde dokunur. Diğer önlemler:
 
 ## 4. Fazlar
 
+F11 ve sonrası: [`YOL_HARITASI_2026-12-28.md`](YOL_HARITASI_2026-12-28.md).
+
 Sıra, "kazanç ÷ emek" ve bağımlılıklara göredir. Her faz, ölçüm setinde hedef metriği
 tutturup gerileme yoksa kabul edilir ve kendi yeni ölçüm görevlerini getirir.
 

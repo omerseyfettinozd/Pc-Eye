@@ -502,6 +502,24 @@ def serve_page(sb, page_html, out_path, extra=None):
 
 
 def open_in_firefox(sb, work, url, ready_text, fullscreen=True):
+    if BROWSER == "chromium-bridge":
+        rec = pceye("browser", "launch", "--browser", "chrome", "--url", url, timeout=45).json() or {}
+        sb.cleanups.append(lambda: pceye("browser", "stop", timeout=15))
+        if not rec.get("bridge"):
+            raise RuntimeError("Chrome köprüsü açılmadı")
+        pceye("browser", "wait", "--text", ready_text or "", timeout=15) if ready_text else time.sleep(1.5)
+        # Köprü ref'le çalışır; pencere adresi yalnız ortak adımlarda gerekir.
+        return "google-chrome", rec["pid"]
+    if BROWSER == "chromium":
+        # Aynı sahneler Chrome'da; erişilebilirlik bayrağını `pc-eye launch` kendisi ekler.
+        window, pid = sb.launch_window(["google-chrome-stable", f"--user-data-dir={work / 'crprofile'}", "--no-first-run",
+                                        "--no-default-browser-check", "--password-store=basic", "--disable-sync",
+                                        "--ozone-platform=wayland", url], fullscreen=fullscreen)
+        if ready_text:
+            pceye("wait", "ui_match", "--window", window, "--match", ready_text, "--timeout-ms", "8000")
+        else:
+            time.sleep(2.5)
+        return window, pid
     profile = work / "ffprofile"
     profile.mkdir(exist_ok=True)
     prefs = FIREFOX_PREFS
@@ -983,7 +1001,7 @@ def redact_user_titles(text, scene):
 def run_probe(task, scene):
     steps = []
     ok = True
-    probe = task.get("probe_bridge") if BROWSER == "bridge" and task.get("probe_bridge") else task.get("probe", [])
+    probe = task.get("probe_bridge") if BROWSER.endswith("bridge") and task.get("probe_bridge") else task.get("probe", [])
     for step in probe:
         args = fill(step["args"], scene.vars)
         r = pceye(*args, timeout=step.get("timeout", 30))
@@ -1169,7 +1187,7 @@ def run_agent(task, scene, sb, work, args, transcript):
             allowed, tools_flag = ["Bash(agent-browser:*)"], "Bash"
     if args.toolset in WEB_RIVALS or args.toolset == "claude-in-chrome":
         pass
-    elif BROWSER == "bridge":
+    elif BROWSER.endswith("bridge"):
         system += BRIDGE_SYSTEM
     else:
         # Taban ölçüm: köprü yokken ajan kendi Firefox'unu açıp sahnenin dışına çıkmasın.
@@ -1310,7 +1328,7 @@ def select_tasks(tasks, args):
         tasks = [t for t in tasks if set(args.tag) & set(t.get("tags", []))]
     if args.tier == "probe":
         # Yalnız köprüyle sınanabilen görevlerde `probe` boştur; `--browser bridge` ile seçilirler.
-        tasks = [t for t in tasks if t.get("probe") or (BROWSER == "bridge" and t.get("probe_bridge"))]
+        tasks = [t for t in tasks if t.get("probe") or (BROWSER.endswith("bridge") and t.get("probe_bridge"))]
     elif args.tier == "agent":
         tasks = [t for t in tasks if t.get("prompt")]
     return tasks
@@ -1329,8 +1347,8 @@ def main():
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--toolset", choices=["full", "web", "pixels", "wayland-mcp", "playwright-mcp", "agent-browser", "claude-in-chrome"], default="full",
                     help="pixels: yalnız ekran görüntüsü + fare/klavye (rakip mimarisi kıyası)")
-    ap.add_argument("--browser", choices=["atspi", "bridge"], default="atspi",
-                    help="bridge: Firefox sahnelerine Pc-Eye Bridge eklentisi bağlanır (pc_eye_browser)")
+    ap.add_argument("--browser", choices=["atspi", "bridge", "chromium", "chromium-bridge"], default="atspi",
+                    help="bridge: Firefox sahnelerine Pc-Eye Bridge eklentisi bağlanır (pc_eye_browser); chromium*: aynısı Chrome'da")
     ap.add_argument("--session", help="görevleri bu adla açılan ayrı ajan oturumunda (iç içe Hyprland) koş")
     args = ap.parse_args()
     global BROWSER

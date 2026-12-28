@@ -22,13 +22,15 @@ pub fn run_and_diagnose(cmd: &[String], watch_ms: u64) -> Result<Value> {
     let before: Vec<String> = windows().into_iter().map(|w| w.address).collect();
     let dir = runtime_dir().join("app_logs");
     std::fs::create_dir_all(&dir)?;
-    // Koşu başına ayrı dosya: önceki koşunun hatası bu koşununmuş gibi raporlanmasın.
-    let name: String = program.rsplit('/').next().unwrap_or("app").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    let log = dir.join(format!("{}.diagnose.log", name));
-    let file = std::fs::File::create(&log)?;
     crate::director::cancel::check()?;
+    prune_logs(&dir);
+    // Koşu başına ayrı dosya: hâlâ çalışan önceki koşunun çıktısı bununkine karışmasın.
+    let name: String = program.rsplit('/').next().unwrap_or("app").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let log = dir.join(format!("{}.{}.diagnose.log", name, epoch_ms()));
+    let file = std::fs::File::create(&log)?;
+    let since = epoch_ms() / 1000;
     let mut child = Command::new(program)
-        .args(&cmd[1..])
+        .args(&crate::director::process_ctl::with_accessibility(cmd)[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::from(file.try_clone()?))
         .stderr(Stdio::from(file))
@@ -41,7 +43,12 @@ pub fn run_and_diagnose(cmd: &[String], watch_ms: u64) -> Result<Value> {
         if let Some(s) = child.try_wait()? {
             break Some(s);
         }
-        if started.elapsed() >= deadline || crate::director::cancel::check().is_err() {
+        if let Err(e) = crate::director::cancel::check() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+        if started.elapsed() >= deadline {
             break None;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -83,16 +90,41 @@ pub fn run_and_diagnose(cmd: &[String], watch_ms: u64) -> Result<Value> {
             }
             if let Some(n) = s.signal() {
                 out["signal"] = json!(signal_name(n));
-                match wait_stack(pid, Duration::from_secs(8)) {
+                // SIGKILL/SIGTERM döküm bırakmaz: beklemeye gerek yok.
+                let stack = if s.core_dumped() { wait_stack(pid, since, Duration::from_secs(8)) } else { None };
+                match stack {
                     // gdb kuruluysa işlev adı ve kaynak satırı da gelir; coredumpctl çoğu ikilide "n/a" der.
-                    Some(stack) => out["stack"] = json!(gdb_stack(pid).unwrap_or(stack)),
-                    None => out["stack_note"] = json!("çekirdek dökümü bulunamadı (systemd-coredump kapalı olabilir)"),
+                    Some(stack) => out["stack"] = json!(gdb_stack(pid, since).unwrap_or(stack)),
+                    None => out["stack_note"] = json!(if s.core_dumped() {
+                        "çekirdek dökümü bulunamadı (systemd-coredump kapalı olabilir)"
+                    } else {
+                        "bu sinyal çekirdek dökümü üretmedi"
+                    }),
                 }
             }
             out["output"] = json!(tail);
         }
     }
     Ok(out)
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// PID yeniden kullanılır: yalnız bu koşudan sonraki dökümler sayılır.
+fn since_arg(since: u64) -> String {
+    format!("--since=@{}", since)
+}
+
+/// Bir günden eski tanı günlükleri silinir; çalışma dizini bellektedir.
+fn prune_logs(dir: &std::path::Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if e.file_name().to_string_lossy().ends_with(".diagnose.log") && old.map_or(false, |a| a.as_secs() > 86_400) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn windows() -> Vec<crate::protocol::types::WindowInfo> {
@@ -143,10 +175,10 @@ fn signal_name(n: i32) -> String {
 }
 
 /// systemd-coredump dökümü çıkıştan sonra birkaç saniyede işler; gelene dek yoklanır.
-fn wait_stack(pid: i32, limit: Duration) -> Option<Vec<String>> {
+fn wait_stack(pid: i32, since: u64, limit: Duration) -> Option<Vec<String>> {
     let start = Instant::now();
-    while start.elapsed() < limit {
-        if let Ok(o) = Command::new("coredumpctl").args(["info", "--no-pager", "-1", &pid.to_string()]).output() {
+    while start.elapsed() < limit && crate::director::cancel::check().is_ok() {
+        if let Ok(o) = Command::new("coredumpctl").args(["info", "--no-pager", "-1", &since_arg(since), &pid.to_string()]).output() {
             let frames = parse_stack(&String::from_utf8_lossy(&o.stdout));
             if !frames.is_empty() {
                 return Some(frames);
@@ -159,10 +191,10 @@ fn wait_stack(pid: i32, limit: Duration) -> Option<Vec<String>> {
     None
 }
 
-fn gdb_stack(pid: i32) -> Option<Vec<String>> {
+fn gdb_stack(pid: i32, since: u64) -> Option<Vec<String>> {
     // Dökümdeki ikilinin yanındaki gdb betikleri yüklenmez, hata ayıklama bilgisi ağdan indirilmez.
     let out = Command::new("timeout")
-        .args(["-k", "1", "8", "coredumpctl", "debug", "-1", &pid.to_string(), "--debugger=gdb"])
+        .args(["-k", "1", "8", "coredumpctl", "debug", "-1", &since_arg(since), &pid.to_string(), "--debugger=gdb"])
         .arg("--debugger-arguments=-nx -batch -iex 'set auto-load off' -iex 'set debuginfod enabled off' -ex bt")
         .env("DEBUGINFOD_URLS", "")
         .stdin(Stdio::null())

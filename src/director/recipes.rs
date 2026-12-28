@@ -298,22 +298,47 @@ fn site_of(url: &str) -> Option<String> {
     if scheme.eq_ignore_ascii_case("file") {
         return Some("file".into());
     }
-    let authority = rest.split(['/', '?', '#']).next()?;
+    let secure = scheme.eq_ignore_ascii_case("https");
+    if !secure && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    // Tarayıcılar `\\` karakterini de yol ayırıcısı sayar.
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
     let host = authority.rsplit('@').next()?;
     let host = if host.starts_with('[') { host.split(']').next()? } else { host.split(':').next()? };
-    (!host.is_empty()).then(|| host.trim_start_matches('[').to_lowercase())
+    let host = host.trim_start_matches('[').trim_end_matches('.').to_lowercase();
+    // Şifresiz sayfa ayrı sitedir: https tarifi araya girilebilen http kopyasında oynamasın.
+    (!host.is_empty()).then(|| if secure { host } else { format!("http://{}", host) })
 }
 
 fn current_site(address: &str) -> Option<String> {
     site_of(&crate::eyes::ui_atspi::window_page_url(address)?)
 }
 
-/// Tarif bu pencerede oynatılabilir mi (tarayıcı değilse her zaman).
+/// Sayfa yüklenirken belge düğümü kısa süre yoktur: adres okunana dek beklenir.
+pub fn site_when_loaded(address: &str, wait_ms: u64) -> Option<String> {
+    let deadline = Instant::now() + std::time::Duration::from_millis(wait_ms);
+    loop {
+        if let Some(url) = crate::eyes::ui_atspi::window_page_url(address) {
+            return site_of(&url);
+        }
+        if Instant::now() >= deadline || crate::director::cancel::check().is_err() {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Tarif bu pencerede oynatılabilir mi: sınıf, tarayıcıda ayrıca site tutmalı. Her adımdan önce
+/// çağrılır; önceki adım sayfayı başka siteye götürmüş olabilir.
 pub fn check_site(recipe: &Value, class: &str, address: &str) -> Result<()> {
+    if class.is_empty() || !recipe["class"].as_str().map_or(false, |c| c.eq_ignore_ascii_case(class)) {
+        return Err(anyhow!("tarif `{}` uygulamasına ait, hedef pencere `{}`: oynatılmadı", recipe["class"].as_str().unwrap_or("?"), class));
+    }
     if !crate::eyes::ui_atspi::is_browser_window(class) {
         return Ok(());
     }
-    let here = current_site(address);
+    let here = site_when_loaded(address, 2000);
     match (recipe["site"].as_str(), here.as_deref()) {
         (Some(want), Some(got)) if want == got => Ok(()),
         (want, got) => Err(anyhow!(
@@ -370,15 +395,10 @@ fn required_names(steps: &[Value], after_names: &[String]) -> Vec<String> {
 }
 
 /// Tarifi saklar ya da aynısı varsa görülme sayısını artırır. Dönüş: kimlik.
-fn upsert(address: &str, class: &str, concrete: &[Value], after_names: &[String]) -> Result<String> {
-    let site = if crate::eyes::ui_atspi::is_browser_window(class) {
-        Some(current_site(address).ok_or_else(|| anyhow!("sayfanın sitesi okunamadı, tarif kaydedilmedi"))?)
-    } else {
-        None
-    };
+fn upsert(site: Option<&str>, class: &str, concrete: &[Value], after_names: &[String]) -> Result<String> {
     let _lock = lock_store()?;
     let (steps, params) = parametrize(concrete);
-    let id = format!("r{:07x}", fnv1a(&skeleton(class, site.as_deref(), &steps)) & 0x0fff_ffff);
+    let id = format!("r{:07x}", fnv1a(&skeleton(class, site, &steps)) & 0x0fff_ffff);
     let mut all = load();
     let t = now();
     if let Some(r) = all.iter_mut().find(|r| r["id"] == id.as_str()) {
@@ -420,6 +440,8 @@ fn remove_if_unused(id: &str) {
 struct Trail {
     address: String,
     class: String,
+    /// Tarayıcıda izin başladığı site; site değişince iz kopar.
+    site: Option<String>,
     steps: Vec<Value>,
     at: Instant,
     /// Bu izin son kaydettiği tarif; iz uzayınca kısa hali (yalnız bu izden geldiyse) silinir.
@@ -432,18 +454,31 @@ static TRAIL: Mutex<Option<Trail>> = Mutex::new(None);
 
 /// Başarılı eylemleri ize ekler; iz en az iki adımsa tarif olarak saklar.
 /// `after_names`: eylemden sonra pencerede görünen eleman adları.
-pub fn record(address: &str, class: &str, steps: &[Value], after_names: &[String]) -> Option<String> {
+/// `start_site`: tarayıcıda eylemden ÖNCEKİ site. Bilinmiyorsa eylem yalnız var olan izi uzatabilir;
+/// yeni iz, eylemin götürdüğü sitenin adına kaydedilirdi.
+pub fn record(address: &str, class: &str, start_site: Option<&str>, steps: &[Value], after_names: &[String]) -> Option<String> {
     if address.is_empty() || steps.is_empty() {
         return None;
     }
+    let browser = crate::eyes::ui_atspi::is_browser_window(class);
+    let here = if browser { current_site(address) } else { None };
     let mut guard = TRAIL.lock().ok()?;
+    if browser && (here.is_none() || start_site.map_or(false, |s| here.as_deref() != Some(s))) {
+        *guard = None;
+        return None;
+    }
     let continues = guard
         .as_ref()
-        .map_or(false, |t| t.address == address && t.at.elapsed() < TRAIL_GAP);
+        .map_or(false, |t| t.address == address && t.site == here && t.at.elapsed() < TRAIL_GAP);
+    if !continues && browser && start_site.is_none() {
+        *guard = None;
+        return None;
+    }
     if !continues {
         *guard = Some(Trail {
             address: address.into(),
             class: class.into(),
+            site: here,
             steps: Vec::new(),
             at: Instant::now(),
             saved: None,
@@ -456,7 +491,7 @@ pub fn record(address: &str, class: &str, steps: &[Value], after_names: &[String
     if trail.steps.len() > MAX_TRAIL_STEPS || trail.steps.len() < 2 {
         return None;
     }
-    let id = upsert(&trail.address, &trail.class, &trail.steps, after_names).ok()?;
+    let id = upsert(trail.site.as_deref(), &trail.class, &trail.steps, after_names).ok()?;
     if let Some(old) = trail.saved.replace(id.clone()) {
         if old != id && !trail.from_recipe {
             remove_if_unused(&old);
@@ -468,10 +503,12 @@ pub fn record(address: &str, class: &str, steps: &[Value], after_names: &[String
 
 /// Bir tarif oynatıldı: iz o tarifin somut adımlarıyla başlar ki ardından gelen eylemler onu uzatsın.
 pub fn note_replay(address: &str, class: &str, id: &str, concrete: Vec<Value>) {
+    let site = if crate::eyes::ui_atspi::is_browser_window(class) { current_site(address) } else { None };
     if let Ok(mut g) = TRAIL.lock() {
         *g = Some(Trail {
             address: address.into(),
             class: class.into(),
+            site,
             steps: concrete,
             at: Instant::now(),
             saved: Some(id.into()),
@@ -535,13 +572,63 @@ pub fn export(id: &str) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
+fn clean(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 300 && !s.chars().any(char::is_control)
+}
+
+/// İçe aktarılan tariften kabul edilen tuşlar: kısayollar pencerenin ya da sitenin dışına çıkarabilir.
+const IMPORT_KEYS: &[&str] = &[
+    "return", "enter", "tab", "shift+tab", "escape", "space", "backspace", "delete", "up", "down", "left", "right", "home", "end",
+];
+
+/// Adım tam bir eylem taşır ve fazladan alan içermez: listede görünmeyen ikinci bir eylem gizlenemez.
+fn check_imported_step(step: &Value) -> Result<()> {
+    const ACTIONS: &[(&str, Option<&str>)] = &[
+        ("click", None), ("open", None), ("set", Some("text")), ("select", Some("option")), ("type", None), ("key", None), ("wait", None),
+    ];
+    let o = step.as_object().ok_or_else(|| anyhow!("adım nesne olmalı"))?;
+    let found: Vec<_> = ACTIONS.iter().filter(|(a, _)| o.contains_key(*a)).collect();
+    let [(action, companion)] = found[..] else {
+        return Err(anyhow!("her adımda tam bir eylem olmalı"));
+    };
+    if companion.map_or(false, |c| !o.contains_key(c)) {
+        return Err(anyhow!("`{}` adımı eksik", action));
+    }
+    for (k, x) in o {
+        let text = x.as_str().map_or(false, clean);
+        let ok = match k.as_str() {
+            "timeout_ms" => x.is_u64(),
+            "gone" => text,
+            "expect" => {
+                text || x.as_object().map_or(false, |e| {
+                    !e.is_empty()
+                        && e.iter().all(|(k, x)| match k.as_str() {
+                            "text" | "gone" => x.as_str().map_or(false, clean),
+                            "timeout_ms" => x.is_u64(),
+                            _ => false,
+                        })
+                })
+            }
+            k => text && (k == *action || Some(k) == *companion),
+        };
+        if !ok {
+            return Err(anyhow!("tarifte izin verilmeyen alan: {}", k));
+        }
+    }
+    if let Some(k) = o.get("key").and_then(Value::as_str) {
+        if !IMPORT_KEYS.contains(&k.to_lowercase().as_str()) {
+            return Err(anyhow!("içe aktarılan tarifte bu tuşa izin yok: {}", k));
+        }
+    }
+    Ok(())
+}
+
 /// Başkasından gelen tarifi doğrulayıp ekler. Yalnız bilinen adımlar kabul edilir; koordinat ya da
 /// korumayı kaldıran alan taşınamaz. Oynatmadan önce `recipe show` ile okunmalıdır.
 pub fn import(v: &Value) -> Result<String> {
     if v["pc_eye_recipe"] != 1 {
         return Err(anyhow!("pc-eye tarif dosyası değil"));
     }
-    let clean = |s: &str| !s.is_empty() && s.chars().count() <= 300 && !s.chars().any(char::is_control);
     let class = v["class"].as_str().filter(|c| clean(c)).ok_or_else(|| anyhow!("tarifte pencere sınıfı yok"))?;
     let site = v["site"].as_str().filter(|s| clean(s));
     if crate::eyes::ui_atspi::is_browser_window(class) && site.is_none() {
@@ -556,24 +643,8 @@ pub fn import(v: &Value) -> Result<String> {
     };
     let (requires, params) = (strings("requires")?, strings("params")?);
     let steps = v["steps"].as_array().filter(|s| (1..=MAX_TRAIL_STEPS).contains(&s.len())).ok_or_else(|| anyhow!("adım sayısı geçersiz"))?;
-    const KEYS: &[&str] = &["click", "open", "set", "text", "select", "option", "type", "key", "wait", "expect", "gone", "timeout_ms"];
     for s in steps {
-        let o = s.as_object().ok_or_else(|| anyhow!("adım nesne olmalı"))?;
-        for (k, x) in o {
-            let ok = KEYS.contains(&k.as_str())
-                && match x {
-                    Value::String(t) => clean(t),
-                    Value::Number(_) => k == "timeout_ms",
-                    Value::Object(e) => {
-                        matches!(k.as_str(), "expect" | "wait")
-                            && e.iter().all(|(k, x)| matches!(k.as_str(), "text" | "gone" | "timeout_ms") && x.as_str().map_or(x.is_u64(), clean))
-                    }
-                    _ => false,
-                };
-            if !ok {
-                return Err(anyhow!("tarifte izin verilmeyen alan: {}", k));
-            }
-        }
+        check_imported_step(s)?;
     }
     let _lock = lock_store()?;
     let id = format!("r{:07x}", fnv1a(&skeleton(class, site, steps)) & 0x0fff_ffff);
@@ -707,8 +778,11 @@ mod tests {
     #[test]
     fn sites_are_hosts() {
         assert_eq!(site_of("https://Ornek.com:8443/a?b=http://x"), Some("ornek.com".into()));
+        assert_eq!(site_of("https://kotu.dev\\@ornek.com/"), Some("kotu.dev".into()));
+        assert_eq!(site_of("http://ornek.com/"), Some("http://ornek.com".into()));
+        assert_eq!(site_of("javascript://ornek.com/%0a"), None);
         assert_eq!(site_of("https://ornek.com@kotu.dev/"), Some("kotu.dev".into()));
-        assert_eq!(site_of("http://[::1]:80/"), Some("::1".into()));
+        assert_eq!(site_of("http://[::1]:80/"), Some("http://::1".into()));
         assert_eq!(site_of("file:///home/x"), Some("file".into()));
         assert_eq!(site_of("about:blank"), None);
     }
@@ -723,6 +797,29 @@ mod tests {
         assert!(import(&with("steps", json!([{"click": "A\u{1b}[2J"}]))).is_err());
         assert!(import(&with("steps", json!([]))).is_err());
         assert!(import(&json!({"class": "x"})).is_err());
+        for bad in [
+            json!({"gone": "Yükleniyor", "key": "Super+Return"}),
+            json!({"option": "Tamam", "type": "x"}),
+            json!({"key": "ctrl+l"}),
+            json!({"click": "A", "type": "x"}),
+            json!({"set": "Ad"}),
+            json!({"click": "A", "timeout_ms": "abc"}),
+            json!({"click": "A", "expect": {"text": 1}}),
+            json!({}),
+        ] {
+            assert!(check_imported_step(&bad).is_err(), "{}", bad);
+        }
+        for good in form_steps().into_iter().chain([json!({"key": "Return"}), json!({"click": "A", "expect": {"text": "x", "timeout_ms": 9}})]) {
+            assert!(check_imported_step(&good).is_ok(), "{}", good);
+        }
+    }
+
+    #[test]
+    fn replay_needs_the_recorded_app() {
+        let r = json!({"class": "gtkform", "site": null});
+        assert!(check_site(&r, "Gtkform", "0x1").is_ok());
+        assert!(check_site(&r, "", "").is_err());
+        assert!(check_site(&json!({"class": "firefox", "site": "a.b"}), "kitty", "0x1").is_err());
     }
 
     #[test]
@@ -740,8 +837,8 @@ mod tests {
 
         // Program doldurdu, ardından ajan Gönder'e ayrıca tıkladı: tek tarif, kısa hali silinir.
         let steps = form_steps();
-        let short = record("0xabc", "gtkform", &steps[..3], &after).unwrap();
-        let long = record("0xabc", "gtkform", &steps[3..], &after).unwrap();
+        let short = record("0xabc", "gtkform", None, &steps[..3], &after).unwrap();
+        let long = record("0xabc", "gtkform", None, &steps[3..], &after).unwrap();
         assert_ne!(short, long);
         let all = load();
         assert_eq!(all.len(), 1, "{:?}", all);
@@ -756,7 +853,7 @@ mod tests {
         let mut again = form_steps();
         again[0]["text"] = json!("Can Er");
         again[3]["expect"] = json!("Kaydedildi: Can Er");
-        record("0xdef", "gtkform", &again, &after).unwrap();
+        record("0xdef", "gtkform", None, &again, &after).unwrap();
         let all = load();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0]["seen"], 2);

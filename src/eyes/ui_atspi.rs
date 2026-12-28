@@ -497,6 +497,27 @@ fn name_may_match(conn_pid: Option<i32>, app_name: &str, win_class_lower: &str) 
 /// Başlığı pencereninkiyle eşleşen üst düzey düğümler. Birebir eşleşme yoksa biri ötekini içeren
 /// ad kabul edilir ("belge.txt" / "belge.txt — Kate"): aksi halde sürecin bütün pencereleri taranıp
 /// başka pencerenin elemanı bu pencerenin koordinatına kayıyordu.
+/// Chromium açılır listenin değerini vermez: seçili seçeneğin adı okunur.
+async fn selected_option(conn: &zbus::Connection, service: &str, path: &str) -> Option<String> {
+    let mut level = vec![path.to_string()];
+    for _ in 0..2 {
+        let kids: Vec<String> = join_all(level.iter().map(|p| atspi_bus::children(conn, service, p)))
+            .await
+            .into_iter()
+            .flatten()
+            .filter(|(s, _)| s == service)
+            .map(|(_, p)| p)
+            .take(200)
+            .collect();
+        let states = join_all(kids.iter().map(|p| atspi_bus::states(conn, service, p))).await;
+        if let Some((p, _)) = kids.iter().zip(&states).find(|(_, st)| st.iter().any(|s| s == "selected")) {
+            return atspi_bus::name(conn, service, p).await.filter(|n| !n.is_empty());
+        }
+        level = kids;
+    }
+    None
+}
+
 fn tops_for_title(tops: &[(String, String)], title: &str) -> Vec<String> {
     let pick = |f: &dyn Fn(&str) -> bool| -> Vec<String> {
         tops.iter().filter(|(_, n)| f(n)).map(|(p, _)| p.clone()).collect()
@@ -708,6 +729,10 @@ async fn collect_atspi_elements_for_window(
             atspi_bus::text_or_value(conn, service, &node.path).await
         } else {
             None
+        };
+        let value = match value {
+            None if node.role == "combo box" => selected_option(conn, service, &node.path).await,
+            v => v,
         };
         (extents, description, value)
     }))
@@ -1026,6 +1051,8 @@ pub fn window_page_url(address: &str) -> Option<String> {
             for (_, p) in atspi_bus::children(&conn, &service, &root).await {
                 tops.push((p.clone(), atspi_bus::name(&conn, &service, &p).await.unwrap_or_default()));
             }
+            // Adsız üst düğümler bildirim baloncuğudur (Chrome'un tam ekran uyarısı), pencere değil.
+            tops.retain(|(_, n)| !n.trim().is_empty());
             // Başka pencerenin sitesi bu pencereninmiş gibi dönmesin: tek pencere yoksa başlık tutmalı.
             let mut level = if tops.len() == 1 { vec![tops[0].0.clone()] } else { tops_for_title(&tops, &win.title) };
             let mut budget = 600usize;

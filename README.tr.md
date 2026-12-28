@@ -81,6 +81,12 @@ pc-eye diagnose -- ./uygulamam
 # Acil durdurma (bir kısayola bağlayın), devam, yapılanların günlüğü (yazılan metin maskeli)
 pc-eye stop; pc-eye resume; pc-eye actions --last 20
 
+# Ajanları tarayıcında canlı izle, duraklat, devral (uçbirimde yazan adresi aç, paylaşma)
+pc-eye serve
+
+# Köprüyü Chrome'da aç (ayrı ajan profili)
+pc-eye browser launch --browser chrome --url https://example.com
+
 # Ajanı sınırla: yalnız okuma, yalnız belirli pencere/uygulama, geri alınamaz tıklamada onay
 pc-eye mcp --read-only | --scope kate | --confirm
 

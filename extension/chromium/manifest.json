@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Pc-Eye Bridge",
+  "version": "0.0.0",
+  "description": "pc-eye Chromium köprüsü: Firefox eklentisinin background/content/hooks betikleri bir uyum katmanıyla çalışır.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3HSZUd4qgTyR7HrrrcaJixwK+K4Gg08R1wecZvppdg/LR/iUKJx/nSBOwpEBJjzOKbsyM7/hyuN2limUj4gyURHuCKbwRk9AU1P4DSkzky3RXYOgcR8GCs6OsdWtmKCM/VJ0r761uyno6IZnS/midbEX6ePXhs3y8SmPaUf9uHtOWLFnIr+vpPgsjt+q74fo/rYiszJZRxVMda7dB9eWnW687Eyf7IL6b6D0b2nkTJ1asS2Xsy1cQIATZlal6cniWDgCE0yP53uHjWAgUxvObqHYBpY4LnECdxAEY0H5xyB2G/7dszRNCIzvRGxqeW8lmXkiHMfBdbrXDZ9PuFh3AwIDAQAB",
+  "minimum_chrome_version": "135",
+  "permissions": ["nativeMessaging", "tabs", "webNavigation", "webRequest", "scripting", "debugger"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content-shim.js", "content.js"], "all_frames": true, "run_at": "document_start" },
+    { "matches": ["<all_urls>"], "js": ["hooks-main.js"], "all_frames": true, "run_at": "document_start", "world": "MAIN" }
+  ]
+}

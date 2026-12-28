@@ -67,6 +67,12 @@ Run a program and find out why it died, in one call (exit code or signal, stack 
 pc-eye diagnose -- ./my-app
 ```
 
+Watch your agents live, pause one, or take over its session in your own browser:
+
+```bash
+pc-eye serve
+```
+
 All commands: `pc-eye --help`. CLI messages are currently in Turkish.
 
 ## Safety model
@@ -93,8 +99,11 @@ not a sandbox. Details and known limits: [SECURITY.md](SECURITY.md).
   headless on the same machine), and the session also opens with no desktop at all. A full KDE or GNOME
   installation has not been tested.
 - Tested on CachyOS; other distributions are unverified, and only x86_64 is targeted.
-- Applications without an accessibility tree (many Electron apps, games) are read with OCR, which is slower
-  and less exact.
+- Electron and Chromium apps expose their interface only when pc-eye starts them (it adds
+  `--force-renderer-accessibility`). Ones already running, games and custom canvases are read with OCR, which
+  is slower and less exact.
+- The browser bridge supports Firefox and, with `pc-eye browser launch --browser chromium`, Google Chrome in a
+  separate agent profile. Chromium and Brave use the same path but have not been tested.
 
 ## Links
 

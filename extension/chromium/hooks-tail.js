@@ -1,0 +1,2 @@
+  })(window, browser, exportFunction);
+})(window);

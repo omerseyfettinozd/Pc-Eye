@@ -178,7 +178,9 @@ pub fn check_tool(tool: &str, args: &Value) -> Result<()> {
         return Err(anyhow!("OUT_OF_SCOPE: `{}` kapsam sınırlıyken kapalı", tool));
     }
     match tool {
-        "pc_eye_browser" => check_class("firefox"),
+        "pc_eye_browser" => {
+            check_class(&crate::browser::target_class(args["op"].as_str().unwrap_or_default(), args)?)
+        }
         "pc_eye_launch" => {
             let program = args["command"][0].as_str().unwrap_or_default();
             check_class(program.rsplit('/').next().unwrap_or_default())

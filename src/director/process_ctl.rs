@@ -154,6 +154,56 @@ pub fn manage_window(action: &str, target: Option<&str>, arg: Option<&str>) -> R
     })
 }
 
+/// Electron ve Chromium arayüz ağacını ancak bu bayrakla açar; bayraksız yalnız pencere görünür.
+const A11Y_FLAG: &str = "--force-renderer-accessibility";
+
+/// Chromium tabanlı uygulamaya erişilebilirlik bayrağını ekler; diğer komutlar aynen döner.
+pub fn with_accessibility(cmd: &[String]) -> Vec<String> {
+    let mut out = cmd.to_vec();
+    // `--` sonrası bayrak değil dosya adıdır.
+    let skip = cmd.iter().any(|a| a == "--" || a.starts_with(A11Y_FLAG));
+    if !skip && cmd.first().and_then(|p| find_program(p)).map_or(false, |p| is_chromium_based(&p)) {
+        out.push(A11Y_FLAG.into());
+    }
+    out
+}
+
+fn find_program(name: &str) -> Option<std::path::PathBuf> {
+    if name.contains('/') {
+        return Some(name.into());
+    }
+    let path = std::env::var_os("PATH")?;
+    let found = std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file());
+    found
+}
+
+fn is_chromium_based(program: &std::path::Path) -> bool {
+    use std::io::Read;
+    let Ok(real) = program.canonicalize() else { return false };
+    if beside_chromium_pak(&real) {
+        return true;
+    }
+    // Dağıtımlar küçük bir kabuk betiği kurar: `exec electron43 /usr/lib/uygulama/app.asar "$@"`.
+    let mut head = Vec::new();
+    let read = std::fs::File::open(&real).and_then(|f| f.take(16 * 1024).read_to_end(&mut head));
+    read.is_ok() && head.starts_with(b"#!") && script_runs_electron(&String::from_utf8_lossy(&head))
+}
+
+/// Chromium'un kaynak paketi ikilinin yanında durur.
+fn beside_chromium_pak(program: &std::path::Path) -> bool {
+    program.parent().map_or(false, |d| d.join("chrome_100_percent.pak").is_file())
+}
+
+/// Betik argümanlarını Electron'a aktarıyor mu (aktarmıyorsa bayrak eklemenin anlamı yok).
+fn script_runs_electron(text: &str) -> bool {
+    text.lines().map(str::trim).filter(|l| !l.starts_with('#')).any(|l| {
+        l.contains("$@")
+            && (l.split_whitespace().any(|w| w.starts_with('/') && beside_chromium_pak(w.trim_matches('"').as_ref()))
+                || l.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '/'))
+                .any(|w| w.strip_prefix("electron").map_or(false, |v| v.chars().all(|c| c.is_ascii_digit()))))
+    })
+}
+
 /// Uygulamayı başlatır, `stdout/stderr` çıktısını PC-Eye log dosyasına bağlar ve yeni pencere açılana kadar bekler.
 pub fn launch_application(
     cmd_args: &[String],
@@ -163,6 +213,7 @@ pub fn launch_application(
     if cmd_args.is_empty() {
         return Err(anyhow!("Başlatılacak komut boş olamaz"));
     }
+    let cmd_args = &with_accessibility(cmd_args)[..];
 
     let before = capture_desktop_state()?;
     let existing_addrs: std::collections::HashSet<String> =
@@ -566,3 +617,19 @@ pub fn trigger_hyprland_bind(combo: &str) -> Result<ActionReceipt> {
     })
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn electron_wrappers_are_recognised() {
+        assert!(script_runs_electron("#!/bin/bash\nexec electron43 /usr/lib/obsidian/app.asar $F \"$@\""));
+        assert!(script_runs_electron("exec /usr/lib/electron39/electron /x \"$@\""));
+        assert!(!script_runs_electron("# electron \"$@\"\nexec kate \"$@\""));
+        assert!(!script_runs_electron("exec electron-builder-kontrol \"$@\""));
+        assert!(!script_runs_electron("exec electron43 /x"));
+        let kate = vec!["sh".to_string(), "x".to_string()];
+        assert_eq!(with_accessibility(&kate), kate);
+    }
+}

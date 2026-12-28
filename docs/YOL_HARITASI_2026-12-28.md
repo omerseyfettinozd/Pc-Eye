@@ -137,6 +137,7 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - Bütün araçları kapsayan eylem günlüğü (yazılan metin maskeli), geri alınamaz eylemde onay.
 - Ajan oturumunu canlı izleme, duraklatma ve devralma (`pc-eye serve` üzerine).
 - **Kabul:** durdurma sonrası 200 ms içinde girdi kesilir; günlükten bir görev baştan sona izlenebilir.
+- **Durum (2026-12-29):** tamam; izleme paneli `pc-eye serve`. Durdurma kısayolunu kullanıcı kendi bağlar.
 
 ### F15 — Hyprland dışına açılma
 
@@ -151,6 +152,9 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - Eklentinin Chromium sürümü (Manifest V3) ya da CDP; hangisi, küçük bir denemeyle seçilir.
 - Electron uygulamalarında (VS Code, Discord) erişilebilirlik ağacını açma.
 - **Kabul:** web ölçüm seti Chromium'da da geçer.
+- **Durum (2026-12-29):** tamam. MV3 eklentisi Firefox betiklerini aynen kullanır; web seti Chrome 159'da 29/29.
+  Electron ve Chromium uygulamaları pc-eye ile açılınca arayüz ağacını verir (Obsidian ile denendi). Discord,
+  VS Code, Chromium ve Brave denenmedi.
 
 ### F17 — Farkı derinleştirme
 

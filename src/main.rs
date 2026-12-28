@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 pub mod browser;
+mod browser_chromium;
 pub mod daemon;
 pub mod director;
 pub mod eyes;
@@ -410,6 +411,9 @@ enum Commands {
         /// Ek argümanlar JSON nesnesi olarak (bayraklarla birleştirilir; bayraklar önceliklidir)
         #[arg(long)]
         args: Option<String>,
+        /// launch: firefox (varsayılan) | chromium | chrome | brave
+        #[arg(long)]
+        browser: Option<String>,
     },
 
     /// Arka plan olay akışı (daemon): Hyprland, sistem günlüğü (uyarı+), dosya (indirilenler/masaüstü),
@@ -890,7 +894,7 @@ fn run() -> Result<()> {
         }
         Commands::Browser {
             op, tab, r#ref, name, text, url, query, option, key, code, max, port, timeout_ms,
-            all, viewport, new_tab, submit, scope, path, pattern, args,
+            all, viewport, new_tab, submit, scope, path, pattern, args, browser: kind,
         } => {
             let mut a = match args {
                 Some(raw) => serde_json::from_str::<serde_json::Value>(&raw)
@@ -922,6 +926,7 @@ fn run() -> Result<()> {
             put("scope", scope.map(|v| json!(v)));
             put("path", path.map(|v| json!(v)));
             put("pattern", pattern.map(|v| json!(v)));
+            put("browser", kind.map(|v| json!(v)));
             // MCP ile aynı yol: eylemler sayfada değişen satırları da döndürür.
             let out = browser::command_with_diff(&op, &a)?;
             println!("{}", serde_json::to_string_pretty(&out)?);

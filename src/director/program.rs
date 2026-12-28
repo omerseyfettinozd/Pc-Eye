@@ -204,6 +204,13 @@ fn portable_target(name: &Option<String>, r: &crate::director::input::ActionRece
     name.clone().or_else(|| receipt_name(&r.target))
 }
 
+/// `label` adlı denetimin şu anki değeri `option` mı?
+fn shows_value(window: Option<&str>, label: &str, option: &str) -> bool {
+    let want = crate::eyes::fold(option);
+    crate::eyes::ui_atspi::inspect_window_ui(window, Some(label), 20)
+        .map_or(false, |ui| ui.elements.iter().any(|e| e.value.as_deref().map_or(false, |v| crate::eyes::fold(v) == want)))
+}
+
 struct StepOutcome {
     op: String,
     target: String,
@@ -240,7 +247,11 @@ fn run_step(window: Option<&str>, step: &Value, allow_protected: bool) -> Result
         let text = step.get("text").and_then(Value::as_str).ok_or_else(|| anyhow!("set için text gerekli"))?;
         let r = click_ui_element_ext(window, name.as_deref(), mark, "left", false, Some(text), allow_protected)?;
         let portable = portable_target(&name, &r).map(|n| json!({ "set": n, "text": text }));
-        return Ok(done("set", describe(&name, mark), note_of(&r), portable));
+        let note = match (note_of(&r), &name) {
+            (n, Some(label)) if n != "ok" && shows_value(window, label, text) => "ok".into(),
+            (n, _) => n,
+        };
+        return Ok(done("set", describe(&name, mark), note, portable));
     }
     if let Some(t) = step.get("select") {
         let (name, mark) = target(t)?;
@@ -258,7 +269,12 @@ fn run_step(window: Option<&str>, step: &Value, allow_protected: bool) -> Result
         wait_for_condition("ui_match", Some(option), window, 2000)?;
         let r = click_ui_element_ext(window, Some(option), None, "left", false, None, allow_protected)?;
         let portable = portable_target(&name, &opened).map(|n| json!({ "select": n, "option": option }));
-        return Ok(done("select", format!("{} → {}", describe(&name, mark), option), note_of(&r), portable));
+        // Liste kapanınca yalnız bir iki sözcük değişir ve görüntü farkı bunu kaçırabilir: değere bak.
+        let note = match (note_of(&r), &name) {
+            (n, Some(label)) if n != "ok" && shows_value(window, label, option) => "ok".into(),
+            (n, _) => n,
+        };
+        return Ok(done("select", format!("{} → {}", describe(&name, mark), option), note, portable));
     }
     if let Some(text) = step.get("type").and_then(Value::as_str) {
         type_text(text, window, allow_protected)?;
@@ -282,6 +298,7 @@ fn run_step(window: Option<&str>, step: &Value, allow_protected: bool) -> Result
 pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
     let window = program.get("window").and_then(Value::as_str);
     // `recipe` + `args`: kayıtlı bir akışı yeniden oynat.
+    let mut pinned = None;
     let replay = match program.get("recipe").and_then(Value::as_str) {
         Some(key) => {
             let recipe = recipes::find(key)?;
@@ -291,14 +308,20 @@ pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
                 None => desktop.active_window_address.clone().unwrap_or_default(),
             };
             let class = desktop.windows.iter().find(|w| w.address == address).map(|w| w.class.as_str());
-            recipes::check_site(&recipe, class.unwrap_or_default(), &address)?;
+            let class = class.unwrap_or_default().to_string();
+            recipes::check_site(&recipe, &class, &address)?;
             let empty = serde_json::Map::new();
             let args = program.get("args").and_then(Value::as_object).unwrap_or(&empty);
             let steps = recipes::instantiate(&recipe, args)?;
-            Some((recipe["id"].as_str().unwrap_or(key).to_string(), steps))
+            let id = recipe["id"].as_str().unwrap_or(key).to_string();
+            pinned = Some((recipe, class, address));
+            Some((id, steps))
         }
         None => None,
     };
+    // Tarif, denetlenen pencerede oynar: odak ya da başlık değişse de hedef kaymaz.
+    let window = pinned.as_ref().map(|(_, _, a)| a.as_str()).or(window);
+    let start_site = if replay.is_none() { browser_site(window) } else { None };
     let steps = match &replay {
         Some((_, steps)) => steps,
         None => program
@@ -318,7 +341,12 @@ pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
         let step_started = Instant::now();
         // Beklentili adımda önceki durum: beklenen metin yerine ne çıktığını söyleyebilmek için.
         let baseline = step.get("expect").and_then(|_| visible_names(window));
-        let outcome = run_step(window, step, allow_protected)
+        let allowed = match &pinned {
+            Some((recipe, class, address)) if step.get("wait").is_none() => recipes::check_site(recipe, class, address),
+            _ => Ok(()),
+        };
+        let outcome = allowed
+            .and_then(|_| run_step(window, step, allow_protected))
             .and_then(|o| Ok((o, check_expect(window, step, baseline.as_ref())?)));
         let ms = step_started.elapsed().as_millis() as u64;
         match outcome {
@@ -370,7 +398,7 @@ pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
     // Son durum her zaman eklenir: ajanın ayrı bir snapshot turuna ihtiyacı kalmasın.
     if let Ok(snap) = crate::eyes::snapshot::build_snapshot(window, 40, false, None, None) {
         if failure.is_none() {
-            learn(&snap, replay.as_ref(), portable);
+            learn(&snap, replay.as_ref(), portable, start_site.as_deref());
         }
         out["after"] = snap;
     }
@@ -380,8 +408,22 @@ pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
     Ok(out)
 }
 
+/// Hedef bir tarayıcı penceresiyse açık sayfanın sitesi.
+fn browser_site(window: Option<&str>) -> Option<String> {
+    let desktop = crate::eyes::compositor::capture_desktop_state().ok()?;
+    let address = match window {
+        Some(w) => crate::eyes::compositor::resolve_window_ref(w, &desktop.windows).ok()?,
+        None => desktop.active_window_address.clone()?,
+    };
+    let win = desktop.windows.iter().find(|w| w.address == address)?;
+    if !crate::eyes::ui_atspi::is_browser_window(&win.class) {
+        return None;
+    }
+    recipes::site_when_loaded(&address, 1000)
+}
+
 /// Başarılı programı tarif hafızasına işler (ya da oynatılan tarifin kullanımını sayar).
-fn learn(after: &Value, replay: Option<&(String, Vec<Value>)>, portable: Option<Vec<Value>>) {
+fn learn(after: &Value, replay: Option<&(String, Vec<Value>)>, portable: Option<Vec<Value>>, start_site: Option<&str>) {
     let target = &after["target"];
     let (Some(address), Some(class)) = (target["address"].as_str(), target["class"].as_str()) else {
         return;
@@ -393,7 +435,7 @@ fn learn(after: &Value, replay: Option<&(String, Vec<Value>)>, portable: Option<
                 .as_array()
                 .map(|a| a.iter().filter_map(|e| e["name"].as_str().map(String::from)).collect())
                 .unwrap_or_default();
-            recipes::record(address, class, &steps, &names);
+            recipes::record(address, class, start_site, &steps, &names);
         }
         (None, None) => recipes::break_trail(),
     }

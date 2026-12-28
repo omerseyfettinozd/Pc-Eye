@@ -1,4 +1,5 @@
 //! Firefox WebExtension (MV2) native messaging köprüsü ve Uzak Hata Ayıklama (RDP) başlatıcısı.
+//! Chromium ailesi aynı köprüyü `browser_chromium.rs` ile kullanır.
 //!
 //! Mimaride Firefox eklentisi `pc-eye browser-host` alt sürecini stdin/stdout borularıyla başlatır;
 //! bu süreç `<runtime_dir>/browser.sock` Unix soketini açarak CLI ve MCP sorgularını eklentiye
@@ -147,7 +148,7 @@ fn info_path_in(dir: &Path) -> PathBuf {
     dir.join("browser.json")
 }
 
-fn launch_info_path_in(dir: &Path) -> PathBuf {
+pub(crate) fn launch_info_path_in(dir: &Path) -> PathBuf {
     dir.join("browser_launch.json")
 }
 
@@ -915,6 +916,9 @@ pub fn command(op: &str, args: &serde_json::Value) -> anyhow::Result<serde_json:
     if op == "click" {
         confirm_click(args)?;
     }
+    if matches!(op, "install" | "pack" | "attach") && crate::browser_chromium::requested(args)?.is_some() {
+        bail!("`{}` yalnız Firefox içindir; Chromium'da eklentiyi `launch` kendisi yükler", op);
+    }
     match op {
         "install" => cmd_install(),
         "pack" => cmd_pack(),
@@ -1426,12 +1430,12 @@ fn wait_for_tcp_port(port: u16, timeout: Duration) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct HostInfoStamp {
+pub(crate) struct HostInfoStamp {
     pid: u64,
     since_unix: u64,
 }
 
-fn read_host_info_stamp(dir: &Path) -> Option<HostInfoStamp> {
+pub(crate) fn read_host_info_stamp(dir: &Path) -> Option<HostInfoStamp> {
     let raw = fs::read_to_string(info_path_in(dir)).ok()?;
     let val: Value = serde_json::from_str(&raw).ok()?;
     Some(HostInfoStamp {
@@ -1480,12 +1484,12 @@ fn stop_pid_gracefully(pid: u32, mut is_alive: impl FnMut() -> bool) {
 }
 
 /// launch hata yollarında başlatılan Firefox sürecinin sahipsiz kalmaması için koruma.
-struct ChildGuard {
-    child: Option<Child>,
+pub(crate) struct ChildGuard {
+    pub(crate) child: Option<Child>,
 }
 
 impl ChildGuard {
-    fn disarm(&mut self) -> Option<Child> {
+    pub(crate) fn disarm(&mut self) -> Option<Child> {
         self.child.take()
     }
 }
@@ -1503,8 +1507,17 @@ impl Drop for ChildGuard {
 // `user.js` hata ayıklama kapılarını açar: kullanıcının kendi profiline yazılmasın diye yalnız
 // çalışma dizinindeki ajan profilleri (`firefox-profile`, `profiles/...`) kabul edilir.
 fn resolve_profile_dir(rdir: &Path, arg: Option<&Value>) -> Result<PathBuf> {
-    let own = rdir.join("firefox-profile");
-    let others = rdir.join("profiles");
+    resolve_profile_dir_in(rdir, "firefox-profile", "profiles", arg)
+}
+
+pub(crate) fn resolve_profile_dir_in(
+    rdir: &Path,
+    own_name: &str,
+    others_name: &str,
+    arg: Option<&Value>,
+) -> Result<PathBuf> {
+    let own = rdir.join(own_name);
+    let others = rdir.join(others_name);
     let dir = match arg {
         None | Some(Value::Null) => own.clone(),
         Some(Value::String(s)) if s.trim().is_empty() => own.clone(),
@@ -1552,6 +1565,15 @@ fn cmd_launch(args: &Value) -> Result<Value> {
     }
     // Bozuk yasak listede ana makine açılmaz; Firefox'u başlatıp zaman aşımı beklemek yerine hemen söyle.
     FilterConfig::load()?;
+
+    if let Some(names) = crate::browser_chromium::requested(args)? {
+        return crate::browser_chromium::launch(args, names, launch_url);
+    }
+    // Açık bir Chromium köprüsü sessizce Firefox'a devredilirse süreci sahipsiz kalır.
+    let chromium_up = read_launch_record(&runtime_dir()).is_some_and(|(_, is_chromium)| is_chromium);
+    if chromium_up {
+        refuse_if_launched(&runtime_dir())?;
+    }
 
     let rdir = runtime_dir();
     let profile_dir = resolve_profile_dir(&rdir, args.get("profile"))?;
@@ -1614,25 +1636,7 @@ fn cmd_launch(args: &Value) -> Result<Value> {
         return Err(err).context("Firefox RDP üzerinden eklenti yüklenemedi");
     }
 
-    let ping_deadline = Instant::now() + Duration::from_secs(10);
-    let mut ping_res: Option<Value> = None;
-    while Instant::now() < ping_deadline {
-        // Ping'in eski bir köprüden değil yeni başlatılan Firefox'tan geldiği doğrulanır.
-        let is_new_bridge = match (&prev_info, read_host_info_stamp(&rdir)) {
-            (_, None) => false,
-            (None, Some(_)) => true,
-            (Some(prev), Some(curr)) => &curr != prev && curr.since_unix >= prev.since_unix,
-        };
-        if is_new_bridge {
-            if let Ok(res) = request("ping", json!({}), Duration::from_secs(2)) {
-                ping_res = Some(res);
-                break;
-            }
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-
-    let Some(ping_val) = ping_res else {
+    let Some(ping_val) = wait_new_bridge(&rdir, &prev_info, Duration::from_secs(10)) else {
         bail!("Firefox köprüsü 10 sn içinde bağlanmadı");
     };
 
@@ -1664,6 +1668,64 @@ fn cmd_launch(args: &Value) -> Result<Value> {
         out["navigated"] = nav_res;
     }
     Ok(out)
+}
+
+/// Yeni başlatılan tarayıcının köprüsü ping'e yanıt verene dek bekler.
+pub(crate) fn wait_new_bridge(rdir: &Path, prev_info: &Option<HostInfoStamp>, timeout: Duration) -> Option<Value> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        // Ping'in eski bir köprüden değil yeni başlatılan tarayıcıdan geldiği doğrulanır.
+        let is_new_bridge = match (prev_info, read_host_info_stamp(rdir)) {
+            (_, None) => false,
+            (None, Some(_)) => true,
+            (Some(prev), Some(curr)) => &curr != prev && curr.since_unix >= prev.since_unix,
+        };
+        if is_new_bridge {
+            if let Ok(res) = request("ping", json!({}), Duration::from_secs(2)) {
+                return Some(res);
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+/// Kayıtlı tarayıcı hâlâ çalışıyorsa (pid, chromium mu).
+fn read_launch_record(rdir: &Path) -> Option<(u32, bool)> {
+    let raw = fs::read_to_string(launch_info_path_in(rdir)).ok()?;
+    let val: Value = serde_json::from_str(&raw).ok()?;
+    let pid = u32::try_from(val.get("pid")?.as_u64()?).ok().filter(|&p| p > 0)?;
+    let comm = fs::read_to_string(format!("/proc/{}/comm", pid)).ok()?;
+    let is_chromium = val.get("browser").is_some();
+    let ours = if is_chromium {
+        crate::browser_chromium::is_chromium_comm(&comm)
+    } else {
+        comm.to_lowercase().contains("firefox")
+    };
+    (ours && is_pid_alive(pid)).then_some((pid, is_chromium))
+}
+
+/// Bu çağrının süreceği tarayıcının pencere sınıfı (kapsam denetimi için).
+pub fn target_class(op: &str, args: &Value) -> Result<String> {
+    if op == "launch" {
+        if let Some(names) = crate::browser_chromium::requested(args)? {
+            return Ok(crate::browser_chromium::window_class(names)?);
+        }
+        return Ok("firefox".into());
+    }
+    let raw = fs::read_to_string(launch_info_path_in(&runtime_dir())).unwrap_or_default();
+    let record: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    Ok(match record["browser"].as_str() {
+        Some(b) => crate::browser_chromium::class_of(b).into(),
+        None => "firefox".into(),
+    })
+}
+
+pub(crate) fn refuse_if_launched(rdir: &Path) -> Result<()> {
+    if let Some((pid, _)) = read_launch_record(rdir) {
+        bail!("bu oturumda bir ajan tarayıcısı zaten açık (pid {}): önce `pc-eye browser stop`", pid);
+    }
+    Ok(())
 }
 
 fn read_rdp_packet<R: Read>(reader: &mut R) -> Result<Value> {
@@ -1816,7 +1878,12 @@ fn cmd_stop() -> Result<Value> {
             "reason": "süreç artık çalışmıyor",
         }));
     };
-    if !comm.trim().to_lowercase().contains("firefox") {
+    let ours = if val.get("browser").is_some() {
+        crate::browser_chromium::is_chromium_comm(&comm)
+    } else {
+        comm.trim().to_lowercase().contains("firefox")
+    };
+    if !ours {
         return Ok(json!({
             "stopped": false,
             "pid": pid,

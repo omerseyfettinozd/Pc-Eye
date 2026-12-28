@@ -113,9 +113,15 @@ pub async fn states(conn: &Connection, service: &str, path: &str) -> Vec<String>
     }
 }
 
-/// Belge düğümünün adresi (tarayıcılar `DocURL` özniteliğiyle verir).
+/// Belge düğümünün adresi: Firefox `DocURL`, Chromium `URI` özniteliğiyle verir.
 pub async fn document_url(conn: &Connection, service: &str, path: &str) -> Option<String> {
-    call(conn, service, path, "org.a11y.atspi.Document", "GetAttributeValue", &("DocURL",)).await
+    for key in ["DocURL", "URI"] {
+        let url: Option<String> = call(conn, service, path, "org.a11y.atspi.Document", "GetAttributeValue", &(key,)).await;
+        if url.as_deref().map_or(false, |u| !u.is_empty()) {
+            return url;
+        }
+    }
+    None
 }
 
 pub async fn children(conn: &Connection, service: &str, path: &str) -> Vec<(String, String)> {
@@ -136,7 +142,8 @@ pub async fn extents(conn: &Connection, service: &str, path: &str, coord_type: u
 /// Metin kutusu içeriği ya da sayısal kontrol değeri. Şifre alanları ÇAĞIRAN tarafından elenir.
 pub async fn text_or_value(conn: &Connection, service: &str, path: &str) -> Option<String> {
     if let Some(txt) = call::<_, String>(conn, service, path, "org.a11y.atspi.Text", "GetText", &(0i32, -1i32)).await {
-        if !txt.is_empty() {
+        // Chromium alt düğümlerin yerine U+FFFC koyar: yalnız ondan oluşan metin içerik değildir.
+        if !txt.is_empty() && !txt.chars().all(|c| c == '\u{fffc}') {
             return Some(txt);
         }
     }

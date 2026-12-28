@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
@@ -53,16 +54,45 @@ pub fn build_id() -> &'static str {
     })
 }
 
+/// Bağlantı yuvası: işleyici çökse de sayaç geri düşer, yoksa 32 çökme soketi kalıcı kapatırdı.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub fn serve() {
     let path = socket_path();
+    // Bind öncesi dizini 0700 yap: yalnız sonrası izin, connect yarışına açıktı.
+    if let Some(dir) = path.parent() {
+        if std::fs::create_dir_all(dir).is_err()
+            || std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).is_err()
+        {
+            return;
+        }
+    }
     let _ = std::fs::remove_file(&path);
     let Ok(listener) = UnixListener::bind(&path) else { return };
-    // Soket yalnız sahibine açık olsun: dizin izinleri gevşekse (/tmp yedeği) başka yerel
-    // kullanıcı masaüstü ağacını ve pano değerlerini bu soketten okuyabilirdi.
-    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    // İzin daraltılamazsa gevşek yetkili sokette hizmet verme.
+    if std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).is_err() {
+        let _ = std::fs::remove_file(&path);
+        return;
+    }
+    let active = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            thread::spawn(move || handle(stream));
+            // Eşzamanlı bağlantı sınırı: fazlası yeni iş parçacığı açmadan düşürülür.
+            if active.fetch_add(1, Ordering::SeqCst) >= 32 {
+                active.fetch_sub(1, Ordering::SeqCst);
+                continue;
+            }
+            let slot = Slot(Arc::clone(&active));
+            thread::spawn(move || {
+                let _slot = slot;
+                handle(stream);
+            });
         }
     });
 }

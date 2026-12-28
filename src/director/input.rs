@@ -1143,7 +1143,8 @@ impl WaylandVirtualInput {
         loop {
             let n = stream.read(&mut buf)?;
             if n == 0 {
-                break;
+                // Kompozitör bağlantıyı kapattı: girdi işlenmiş sayılamaz.
+                return Err(anyhow!("Wayland bağlantısı girdi onaylanmadan kapandı"));
             }
             acc.extend_from_slice(&buf[..n]);
             if contains_callback_done(&acc, sync_id) {

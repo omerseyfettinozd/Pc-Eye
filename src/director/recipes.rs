@@ -113,7 +113,8 @@ pub fn parametrize(steps: &[Value]) -> (Vec<Value>, Vec<String>) {
     let mut params: Vec<String> = Vec::new();
     let mut values: Vec<(String, String)> = Vec::new();
     let fresh = |base: &str, params: &mut Vec<String>| {
-        let mut name = base.trim().to_string();
+        // Ad güvenilmeyen arayüzden gelir: süslü parantez yer tutucuyu bozardı.
+        let mut name = base.replace(['{', '}'], " ").trim().to_string();
         if name.is_empty() {
             name = "text".into();
         }
@@ -152,7 +153,7 @@ pub fn parametrize(steps: &[Value]) -> (Vec<Value>, Vec<String>) {
     }
     // Beklenen metin girilen değeri içeriyorsa ("Kaydedildi: Ali") o da parametreye bağlanır.
     for s in out.iter_mut() {
-        for key in ["expect", "wait"] {
+        for key in ["expect", "wait", "gone"] {
             if let Some(text) = s.get(key).and_then(Value::as_str).map(String::from) {
                 s[key] = json!(bind_values(&text, &values));
             } else if let Some(o) = s.get_mut(key).and_then(Value::as_object_mut) {
@@ -257,7 +258,21 @@ pub fn instantiate(recipe: &Value, args: &Map<String, Value>) -> Result<Vec<Valu
         }
     }
     let steps = recipe["steps"].as_array().ok_or_else(|| anyhow!("tarifte adım yok"))?;
-    Ok(steps.iter().map(|s| walk(s, &subst)).collect())
+    // Yalnız `parametrize`ın doldurduğu alanlar: hedef adı ("Sil {Email}") parametreyle değişmesin.
+    Ok(steps
+        .iter()
+        .map(|s| match s {
+            Value::Object(o) => Value::Object(
+                o.iter()
+                    .map(|(k, v)| {
+                        let bound = matches!(k.as_str(), "text" | "option" | "type" | "expect" | "wait" | "gone");
+                        (k.clone(), if bound { walk(v, &subst) } else { v.clone() })
+                    })
+                    .collect(),
+            ),
+            other => other.clone(),
+        })
+        .collect())
 }
 
 /// "set Ad Soyad → click Gönder": ajanın tarifin işine uyup uymadığına karar vermesi için.
@@ -293,7 +308,7 @@ fn required_names(steps: &[Value], after_names: &[String]) -> Vec<String> {
     let mut targets: Vec<String> = Vec::new();
     for s in steps {
         if let Some((_, t)) = step_target(s) {
-            if !t.contains('{') && !targets.iter().any(|x| x == t) {
+            if !t.trim().is_empty() && !t.contains('{') && !targets.iter().any(|x| x == t) {
                 targets.push(t.to_string());
             }
         }

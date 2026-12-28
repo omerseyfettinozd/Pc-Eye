@@ -190,16 +190,26 @@ pub fn init_ipc_listener(
     ipc_path: &str,
 ) -> Result<()> {
     let path = Path::new(ipc_path);
+    use std::os::unix::fs::PermissionsExt;
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
+            let created = !parent.exists();
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create IPC parent dir '{}'", parent.display()))?;
+            // Dizini yalnız biz oluşturduysak 0700 yap: başkası IPC'ye bağlanamasın.
+            if created {
+                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
+                    .with_context(|| format!("failed to chmod IPC parent dir '{}'", parent.display()))?;
+            }
         }
     }
     let _ = std::fs::remove_file(path);
 
     let listener = UnixListener::bind(path)
         .with_context(|| format!("failed to bind IPC Unix socket '{ipc_path}'"))?;
+    // Umask soketi herkese açık bırakabilir; 0600 olmadan dinlemeye başlama.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .context("failed to chmod IPC socket")?;
     listener
         .set_nonblocking(true)
         .context("failed to set IPC listener nonblocking")?;
@@ -235,17 +245,27 @@ pub fn init_events_listener(
     events_path: &str,
 ) -> Result<()> {
     let path = Path::new(events_path);
+    use std::os::unix::fs::PermissionsExt;
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
+            let created = !parent.exists();
             std::fs::create_dir_all(parent).with_context(|| {
                 format!("failed to create events parent dir '{}'", parent.display())
             })?;
+            // Dizini yalnız biz oluşturduysak 0700 yap: başkası olayları dinleyemesin.
+            if created {
+                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
+                    .with_context(|| format!("failed to chmod events parent dir '{}'", parent.display()))?;
+            }
         }
     }
     let _ = std::fs::remove_file(path);
 
     let listener = UnixListener::bind(path)
         .with_context(|| format!("failed to bind events Unix socket '{events_path}'"))?;
+    // Umask soketi herkese açık bırakabilir; 0600 olmadan dinlemeye başlama.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .context("failed to chmod events socket")?;
     listener
         .set_nonblocking(true)
         .context("failed to set events listener nonblocking")?;
@@ -298,16 +318,27 @@ fn register_ipc_client(state: &mut PcEyeWm, stream: UnixStream) -> Result<()> {
             move |_, stream, data| {
                 let mut tmp = [0u8; 4096];
                 let mut eof = false;
+                // Tur başına okuma sınırı: kalan veri seviye tetikle sonraki turda gelir.
+                let mut budget: usize = 256 * 1024;
 
                 loop {
+                    if budget == 0 {
+                        break;
+                    }
                     match { let mut s: &std::os::unix::net::UnixStream = &*stream; s.read(&mut tmp) } {
                         Ok(0) => {
                             eof = true;
                             break;
                         }
                         Ok(n) => {
+                            budget = budget.saturating_sub(n);
                             if let Some(buf) = data.state.ipc_buffers.get_mut(&client_id) {
                                 buf.extend_from_slice(&tmp[..n]);
+                                // 1 MiB üstü satır arabelleği OOM yapar; aşan istemci kapatılır.
+                                if buf.len() > 1024 * 1024 {
+                                    eof = true;
+                                    break;
+                                }
                             }
                         }
                         Err(err) if err.kind() == ErrorKind::WouldBlock => break,
@@ -372,10 +403,28 @@ fn send_reply(state: &mut PcEyeWm, client_id: u64, value: &Value) {
         return;
     };
     payload.push(b'\n');
-    if let Err(err) = stream.write_all(&payload) {
-        if err.kind() != ErrorKind::WouldBlock {
-            tracing::debug!(?err, client_id, "IPC write error");
+    // Kısa beklemelerle tamamlanır; tamamlanamazsa bağlantı kapatılır (yarım satır protokolü bozar).
+    let mut offset = 0;
+    let mut retries = 200;
+    while offset < payload.len() {
+        match stream.write(&payload[offset..]) {
+            Ok(n) if n > 0 => offset += n,
+            Err(err) if err.kind() == ErrorKind::Interrupted => {}
+            Err(err) if err.kind() == ErrorKind::WouldBlock && retries > 0 => {
+                retries -= 1;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(_) => break,
+            Err(err) => {
+                if err.kind() != ErrorKind::WouldBlock {
+                    tracing::debug!(?err, client_id, "IPC write error");
+                }
+                break;
+            }
         }
+    }
+    if offset < payload.len() {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -511,7 +560,8 @@ fn handle_request(state: &mut PcEyeWm, client_id: u64, req: IpcRequest) -> Optio
             match state.composite_region_rgb(Some(x), Some(y), Some(w), Some(h)) {
                 Ok((width, height, now)) => {
                     let total = (width as u64 * height as u64).max(1);
-                    let (changed, thin) = if now.len() != before.len() {
+                    // Sıfır genişlikte chunks_exact(0) panikler; uzunluk uyumsuzluğu gibi ele al.
+                    let (changed, thin) = if width == 0 || now.len() != before.len() {
                         (total, false)
                     } else {
                         let wu = width as usize;
@@ -552,7 +602,11 @@ fn handle_request(state: &mut PcEyeWm, client_id: u64, req: IpcRequest) -> Optio
         }
 
         IpcRequest::CaptureRegion { x, y, w, h, path } => {
-            let path = path.unwrap_or_else(|| "/tmp/pc-eye-wm-capture.ppm".to_string());
+            // Varsayılan hedef /tmp yerine kullanıcıya özel çalışma dizininde olmalı.
+            let path = path.unwrap_or_else(|| match std::env::var("XDG_RUNTIME_DIR") {
+                Ok(dir) if !dir.is_empty() => format!("{dir}/pc-eye-wm-capture.ppm"),
+                _ => String::new(),
+            });
             if path.is_empty() {
                 return Some(err_json("path must not be empty"));
             }
@@ -793,6 +847,28 @@ pub fn resolve_waiters(state: &mut PcEyeWm) {
 
 fn write_ppm_p6(path: &str, width: u32, height: u32, rgb: &[u8]) -> std::io::Result<()> {
     let p = Path::new(path);
+    // Yalnız XDG_RUNTIME_DIR altı mutlak yol kabul: keyfi dosya üzerine yazma engellenir.
+    let xdg = std::env::var("XDG_RUNTIME_DIR").map_err(|_| {
+        std::io::Error::new(ErrorKind::InvalidInput, "XDG_RUNTIME_DIR is not set")
+    })?;
+    if !p.is_absolute()
+        || p.components().any(|c| c == std::path::Component::ParentDir)
+        || !p.starts_with(xdg.as_str())
+    {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            "capture path must be absolute, without '..', under XDG_RUNTIME_DIR",
+        ));
+    }
+    // Sembolik bağ izlenirse hedef dışına yazılır; O_NOFOLLOW yerine önce reddet.
+    if let Ok(meta) = p.symlink_metadata() {
+        if meta.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "capture path must not be a symlink",
+            ));
+        }
+    }
     if let Some(parent) = p.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;

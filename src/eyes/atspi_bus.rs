@@ -20,6 +20,30 @@ pub const COORD_WINDOW: u32 = 1;
 
 static CONNECTION: std::sync::Mutex<Option<Connection>> = std::sync::Mutex::new(None);
 
+async fn build_with_timeout(addr: &str) -> Option<Connection> {
+    // method_timeout yalnız bağlantı sonrası çağrıları sınırlar.
+    use std::future::Future;
+    let mut build = Box::pin(async move {
+        zbus::connection::Builder::address(addr)
+            .ok()?
+            .method_timeout(Duration::from_secs(2))
+            .build()
+            .await
+            .ok()
+    });
+    let mut timer = Box::pin(async_io::Timer::after(Duration::from_secs(2)));
+    std::future::poll_fn(|cx| {
+        if let std::task::Poll::Ready(conn) = build.as_mut().poll(cx) {
+            return std::task::Poll::Ready(conn);
+        }
+        if let std::task::Poll::Ready(_) = timer.as_mut().poll(cx) {
+            return std::task::Poll::Ready(None);
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
 /// Süreç ömrü boyunca paylaşılan AT-SPI veri yolu bağlantısı (MCP sunucusunda her çağrıda yeniden açılmaz).
 /// Kurulamayan ya da kapanmış bağlantı önbellekte tutulmaz: sonraki çağrı yeniden bağlanmayı dener.
 pub fn connection() -> Result<Connection> {
@@ -30,17 +54,19 @@ pub fn connection() -> Result<Connection> {
         }
     }
     *slot = None;
-    let addr = resolve_atspi_bus_address().ok_or_else(|| anyhow!("AT-SPI veri yoluna bağlanılamadı"))?;
+    // Adres çözümündeki süreç sonsuz bekleyebilir; ayrı iş parçacığında sınırla.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(resolve_atspi_bus_address());
+    });
+    let addr = rx
+        .recv_timeout(Duration::from_secs(2))
+        .ok()
+        .flatten()
+        .ok_or_else(|| anyhow!("AT-SPI veri yoluna bağlanılamadı"))?;
     // Yanıt vermeyen uygulamada method çağrısı süresiz beklemesin: her çağrıya 2 sn üst sınır.
-    let conn = async_io::block_on(async {
-        zbus::connection::Builder::address(addr.as_str())
-            .ok()?
-            .method_timeout(Duration::from_secs(2))
-            .build()
-            .await
-            .ok()
-    })
-    .ok_or_else(|| anyhow!("AT-SPI veri yoluna bağlanılamadı"))?;
+    let conn = async_io::block_on(build_with_timeout(&addr))
+        .ok_or_else(|| anyhow!("AT-SPI veri yoluna bağlanılamadı"))?;
     *slot = Some(conn.clone());
     Ok(conn)
 }

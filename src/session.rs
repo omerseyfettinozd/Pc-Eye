@@ -154,6 +154,13 @@ pub fn activate(autostart: bool) -> Result<()> {
             std::env::set_var("DISPLAY", d);
         }
     }
+    // Erişilebilirlik yolu oturuma özel: ajan kullanıcının uygulamalarını okuyamaz, kullanıcının
+    // ekran okuyucusu da ajanınkileri görmez.
+    if let Some(addr) = info["a11y_bus"].as_str() {
+        std::env::set_var("AT_SPI_BUS_ADDRESS", addr);
+    } else {
+        std::env::remove_var("AT_SPI_BUS_ADDRESS");
+    }
     // Oturumda açılan uygulamaların sesi kullanıcının hoparlörüne değil oturumun boş çıkışına gider
     // (uygulama yine "sesli" çalar: tarayıcı medya durumunu MPRIS'te yayınlar).
     if let Some(sink) = info["audio_sink"].as_str() {
@@ -310,7 +317,18 @@ pub fn start(name: &str, mode: &str, backend: &str) -> Result<Value> {
     start_backend(name, mode, backend)
 }
 
+/// "1600x900" biçimi. `mode` Hyprland'in Lua ayarına gömülür: serbest metin orada komut çalıştırırdı.
+fn valid_mode(mode: &str) -> bool {
+    let side = |s: &str| {
+        s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().map_or(false, |n| (64..=8192).contains(&n))
+    };
+    mode.split_once('x').map_or(false, |(w, h)| side(w) && side(h))
+}
+
 fn start_backend(name: &str, mode: &str, backend: &str) -> Result<Value> {
+    if !valid_mode(mode) {
+        return Err(anyhow!("ekran boyutu GENİŞLİKxYÜKSEKLİK olmalı, ör. {}: {}", DEFAULT_MODE, mode));
+    }
     match backend {
         "wm" => start_wm(name, mode),
         "hyprland" => start_unchecked(name, mode),
@@ -399,10 +417,13 @@ fn start_wm(name: &str, mode: &str) -> Result<Value> {
         d
     };
     let (audio_sink, audio_module) = setup_audio(name);
+    let a11y = start_a11y_bus(&dir, &tag);
     let size: Vec<i64> = mode.split('x').filter_map(|n| n.parse().ok()).collect();
     let info = json!({
         "name": name,
         "backend": "wm",
+        "a11y_bus": a11y.as_ref().map(|(addr, _)| addr.clone()),
+        "a11y_pid": a11y.as_ref().map(|(_, pid)| *pid),
         "audio_sink": audio_module.map(|_| audio_sink.clone()),
         "audio_module": audio_module,
         "wayland_display": socket,
@@ -419,9 +440,65 @@ fn start_wm(name: &str, mode: &str) -> Result<Value> {
     Ok(info)
 }
 
+/// Oturuma özel erişilebilirlik veri yolu. `dbus-daemon` ya da ayar dosyası yoksa `None`: oturum
+/// kullanıcının yolunu paylaşır (`session.json` `a11y_bus: null`, `doctor` bunu söyler).
+fn start_a11y_bus(dir: &std::path::Path, tag: &str) -> Option<(String, u32)> {
+    let conf = ["/usr/share/defaults/at-spi2/accessibility.conf", "/etc/at-spi2/accessibility.conf"]
+        .iter()
+        .find(|p| std::path::Path::new(p).is_file())?;
+    let sock = dir.join("a11y.sock");
+    let _ = std::fs::remove_file(&sock);
+    let addr = format!("unix:path={}", sock.display());
+    let mut cmd = std::process::Command::new("dbus-daemon");
+    cmd.arg(format!("--config-file={}", conf))
+        .arg(format!("--address={}", addr))
+        .arg("--nofork")
+        // Kayıt servisini bu süreç başlatır; adres ortamında olmazsa kullanıcının yoluna bağlanır.
+        .env("AT_SPI_BUS_ADDRESS", &addr)
+        .env(TAG_VAR, tag)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().ok()?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if UnixStream::connect(&sock).is_ok() {
+            return Some((addr, child.id()));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    None
+}
+
+/// Veri yolunu ve onun başlattığı kayıt servisini kapatır (servis yol kapanınca kendiliğinden ölmüyor).
+fn stop_a11y_bus(info: &Value) {
+    let (Some(addr), Some(tag)) = (info["a11y_bus"].as_str(), info["tag"].as_str()) else { return };
+    let want = format!("AT_SPI_BUS_ADDRESS={}", addr);
+    let Ok(rd) = std::fs::read_dir("/proc") else { return };
+    for pid in rd.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok()) {
+        let comm = std::fs::read_to_string(format!("/proc/{}/comm", pid)).unwrap_or_default();
+        if !matches!(comm.trim(), "dbus-daemon" | "at-spi2-registr") || !has_tag(pid as i64, tag) {
+            continue;
+        }
+        let env = std::fs::read(format!("/proc/{}/environ", pid)).unwrap_or_default();
+        if env.split(|b| *b == 0).any(|kv| kv == want.as_bytes()) {
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+}
+
 /// Oturumun ses çıkışı: uygulamalar kullanıcının hoparlörüne değil boş bir sink'e çalar.
 fn setup_audio(name: &str) -> (String, Option<u32>) {
-    let audio_sink = format!("pceye_{}", name.replace('-', "_"));
+    // `-` korunur: `a-b` ile `a_b` aynı çıkışı paylaşıp birbirinin sesini kapatıyordu.
+    let audio_sink = format!("pceye_{}", name);
     // Ölmüş eski oturumun null-sink modülü ses sunucusunda kalmış olabilir; yeni modülü yüklemeden
     // önce kayıtlı modül ve aynı sink_name'i taşıyan artıklar boşaltılır, yoksa kalıcı olarak birikir.
     if let Some(old) = load(name).and_then(|i| i["audio_module"].as_u64()) {
@@ -622,6 +699,7 @@ pub fn stop(name: &str) -> Result<Value> {
             unsafe { libc::kill(dpid, libc::SIGTERM) };
         }
     }
+    stop_a11y_bus(&info);
     if let Some(module) = info["audio_module"].as_u64() {
         let _ = std::process::Command::new("pactl").args(["unload-module", &module.to_string()]).output();
     }
@@ -667,6 +745,14 @@ mod tests {
         assert!(check_env_value(Some(OsStr::new("a b"))).is_err());
         assert!(check_env_value(Some(OsStr::new("../x"))).is_err());
         assert!(load("../x").is_none());
+    }
+
+    #[test]
+    fn mode_is_only_a_size() {
+        assert!(valid_mode(DEFAULT_MODE));
+        for bad in ["", "1600", "0x0", "1600x900@60", "99999x10", "1600x900\" }) os.execute(\"id\") --", "+100x100"] {
+            assert!(!valid_mode(bad), "{}", bad);
+        }
     }
 
     #[test]

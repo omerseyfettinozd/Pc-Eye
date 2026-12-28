@@ -26,6 +26,20 @@ pub struct PersistedTelemetryState {
     pub recent_events: Vec<SeqItem<CompositorEvent>>,
 }
 
+/// Telemetri dosyası için süreçler arası kilit; dönen dosya kapanınca kilit düşer.
+fn telemetry_lock() -> Option<fs::File> {
+    let f = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(runtime_dir().join("telemetry_ring.json.lock"))
+        .ok()?;
+    let fd = std::os::unix::io::AsRawFd::as_raw_fd(&f);
+    if unsafe { libc::flock(fd, libc::LOCK_EX) } != 0 {
+        return None;
+    }
+    Some(f)
+}
+
 impl PersistedTelemetryState {
     pub fn load() -> Self {
         let p = runtime_dir().join("telemetry_ring.json");
@@ -42,6 +56,28 @@ impl PersistedTelemetryState {
     }
 
     pub fn save(&self) {
+        // Kilit altında taze kopyayla birleştir: başka yazarların kayıtları ezilmesin.
+        let _lock = telemetry_lock();
+        let mut merged = Self::load();
+        merged.next_seq = merged.next_seq.max(self.next_seq);
+        merged.cpu_load_history = self.cpu_load_history.clone();
+        merged.mem_used_history = self.mem_used_history.clone();
+        merged.recent_events = self.recent_events.clone();
+        for (pid, hist) in &self.pid_rss_history {
+            let entry = merged.pid_rss_history.entry(*pid).or_default();
+            if hist.len() > entry.len() {
+                *entry = hist.clone();
+            }
+        }
+        // Birleştirme kapanmış süreçlerin geçmişini sonsuza dek taşımasın.
+        merged.pid_rss_history.retain(|pid, _| std::path::Path::new("/proc").join(pid.to_string()).exists());
+        if let Ok(json) = serde_json::to_string(&merged) {
+            crate::eyes::vision::atomic_write_str(&runtime_dir().join("telemetry_ring.json"), &json);
+        }
+    }
+
+    /// Kilidi çağıran tutarken yazmak için: `save()` yeniden kilitlenirse aynı süreçte takılır.
+    fn save_unlocked(&self) {
         let p = runtime_dir().join("telemetry_ring.json");
         if let Ok(json) = serde_json::to_string(self) {
             crate::eyes::vision::atomic_write_str(&p, &json);
@@ -86,20 +122,34 @@ pub struct LiveDaemonState {
     pub event_ring: SeqRingBuffer<CompositorEvent>,
     pub log_ring: SeqRingBuffer<LogEntry>,
     pub telemetry: PersistedTelemetryState,
+    // Kalıcı seq kayması: halka 1'den başlasa da olaylar diskteki son seq'ten sürsün.
+    seq_base: u64,
+}
+
+/// Diskteki en yüksek seq: halka sıfırdan başlasa da kalıcı uzay buradan sürsün.
+fn persisted_seq_base(telemetry: &PersistedTelemetryState) -> u64 {
+    telemetry
+        .next_seq
+        .max(telemetry.recent_events.last().map(|e| e.seq).unwrap_or(0))
 }
 
 impl LiveDaemonState {
     pub fn new() -> Self {
+        let telemetry = PersistedTelemetryState::load();
+        let seq_base = persisted_seq_base(&telemetry);
         Self {
             event_ring: SeqRingBuffer::new(8192),
             log_ring: SeqRingBuffer::new(512),
-            telemetry: PersistedTelemetryState::load(),
+            telemetry,
+            seq_base,
         }
     }
 
     pub fn push_event(&mut self, ev: CompositorEvent) -> u64 {
         let ts = now_ms();
-        let seq = self.event_ring.push_at(ev.clone(), ts);
+        let ring_seq = self.event_ring.push_at(ev.clone(), ts);
+        // Kalıcı uzayda seq diskteki son değerden sürer; halka seq'i yalnız RPC'ye aittir.
+        let seq = self.seq_base.saturating_add(ring_seq);
         self.telemetry.next_seq = self.telemetry.next_seq.max(seq);
         self.telemetry.recent_events.push(SeqItem {
             seq,
@@ -198,8 +248,12 @@ pub fn run_daemon_forever() -> Result<()> {
     // Kilit süreç boyunca tutulur.
     std::mem::forget(lock);
     let pid_file = runtime_dir().join("daemon.pid");
-    let _ = fs::write(&pid_file, std::process::id().to_string());
-    let _ = fs::write(runtime_dir().join("daemon.build"), crate::daemon::rpc::build_id());
+    // Önce build, sonra pid ve ikisi de atomik: yarım dosyayı okuyan istemci yeni daemon'u öldürmez.
+    crate::eyes::vision::atomic_write_str(
+        &runtime_dir().join("daemon.build"),
+        crate::daemon::rpc::build_id(),
+    );
+    crate::eyes::vision::atomic_write_str(&pid_file, &std::process::id().to_string());
     let state = spawn_background_collectors();
     crate::daemon::rpc::set_state(state.clone());
     crate::daemon::streams::start(state);
@@ -272,12 +326,15 @@ pub fn build_context_report(seq_since: Option<u64>) -> Result<SystemContextRepor
     let ts = now_ms();
     let daemon_running = ensure_background_daemon();
     let desktop = capture_desktop_state()?;
+    // Oku-değiştir-yaz kilit altında: daemon'un arada yazdığı olaylar ezilmesin.
+    let _telemetry_guard = telemetry_lock();
     let mut telemetry = PersistedTelemetryState::load();
 
     let health_now =
         read_system_health_summary(&telemetry.cpu_load_history, &telemetry.mem_used_history);
     telemetry.record_sample(health_now.load_avg_1m, health_now.mem_used_mb, &[]);
-    telemetry.save();
+    telemetry.save_unlocked();
+    drop(_telemetry_guard);
 
     let system_health =
         read_system_health_summary(&telemetry.cpu_load_history, &telemetry.mem_used_history);
@@ -294,6 +351,9 @@ pub fn build_context_report(seq_since: Option<u64>) -> Result<SystemContextRepor
     });
 
     let since = seq_since.unwrap_or(0);
+    let last_seq = telemetry.recent_events.last().map(|e| e.seq).unwrap_or(0);
+    // Yeniden başlayan daemon'da istemcinin eski seq'i ileride kalır; baştan ver.
+    let since = if since > last_seq { 0 } else { since };
     let recent_events: Vec<SeqItem<CompositorEvent>> = telemetry
         .recent_events
         .iter()
@@ -381,7 +441,7 @@ pub fn build_xray_for_target(
         ));
     };
 
-    let mut telemetry = PersistedTelemetryState::load();
+    let telemetry = PersistedTelemetryState::load();
     let rss_hist = telemetry.pid_rss_history.get(&target_pid).cloned();
     let mut report = inspect_process_xray(
         target_pid,
@@ -391,9 +451,14 @@ pub fn build_xray_for_target(
         rss_hist.as_deref(),
     )?;
 
+    // Kilit yalnız oku-değiştir-yaz boyunca tutulur: süren inceleme daemon'u bekletmesin.
+    let _telemetry_guard = telemetry_lock();
+    let mut telemetry = PersistedTelemetryState::load();
     // Yeni RSS örneğini yalnız bu PID'in geçmişine kaydet; CPU/bellek serilerine sahte 0 yazma.
     telemetry.record_pid_rss(target_pid, report.total_rss_mb);
-    telemetry.save();
+    // Kilidi tutan bölüm save_unlocked kullanır; save() yeniden kilit isterdi.
+    telemetry.save_unlocked();
+    drop(_telemetry_guard);
     if let Some(updated_hist) = telemetry.pid_rss_history.get(&target_pid) {
         report.cluster_rss_mb_stats =
             crate::daemon::ring_buffer::PercentileStats::from_slice(updated_hist, 1.5);
@@ -412,5 +477,31 @@ mod tests {
         assert_eq!(dropped_events_since(None, u64::MAX), 0);
         assert_eq!(dropped_events_since(Some(5), 1), 3);
         assert_eq!(dropped_events_since(Some(5), 0), 0);
+    }
+
+    #[test]
+    fn test_push_event_continues_persisted_seq_after_restart() {
+        let telemetry = PersistedTelemetryState {
+            next_seq: 627,
+            recent_events: vec![SeqItem {
+                seq: 627,
+                timestamp_ms: 1,
+                data: CompositorEvent { kind: "x".into(), payload: "eski".into() },
+            }],
+            ..Default::default()
+        };
+        let seq_base = persisted_seq_base(&telemetry);
+        assert_eq!(seq_base, 627);
+        let mut state = LiveDaemonState {
+            event_ring: SeqRingBuffer::new(8192),
+            log_ring: SeqRingBuffer::new(512),
+            telemetry,
+            seq_base,
+        };
+        let seq = state.push_event(CompositorEvent { kind: "x".into(), payload: "yeni".into() });
+        assert_eq!(seq, 628);
+        assert_eq!(state.telemetry.recent_events.len(), 2);
+        assert_eq!(state.telemetry.recent_events.last().unwrap().seq, 628);
+        assert_eq!(state.telemetry.next_seq, 628);
     }
 }

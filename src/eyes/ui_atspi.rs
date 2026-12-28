@@ -47,6 +47,10 @@ pub fn ensure_atspi_enabled() -> bool {
 
 /// AT-SPI2 özel veri yolu adresini (`unix:path=/run/user/1000/at-spi/bus_0`) çözümler.
 pub fn resolve_atspi_bus_address() -> Option<String> {
+    // Ajan oturumunun kendi veri yolu: kullanıcının uygulamaları orada hiç yoktur.
+    if let Some(addr) = std::env::var("AT_SPI_BUS_ADDRESS").ok().filter(|a| !a.is_empty()) {
+        return Some(addr);
+    }
     let out = Command::new("busctl")
         .args([
             "--user",
@@ -490,6 +494,20 @@ fn name_may_match(conn_pid: Option<i32>, app_name: &str, win_class_lower: &str) 
         && (win_class_lower.contains(app_name) || app_name.contains(win_class_lower))
 }
 
+/// Başlığı pencereninkiyle eşleşen üst düzey düğümler. Birebir eşleşme yoksa biri ötekini içeren
+/// ad kabul edilir ("belge.txt" / "belge.txt — Kate"): aksi halde sürecin bütün pencereleri taranıp
+/// başka pencerenin elemanı bu pencerenin koordinatına kayıyordu.
+fn tops_for_title(tops: &[(String, String)], title: &str) -> Vec<String> {
+    let pick = |f: &dyn Fn(&str) -> bool| -> Vec<String> {
+        tops.iter().filter(|(_, n)| f(n)).map(|(p, _)| p.clone()).collect()
+    };
+    let exact = pick(&|n| n == title);
+    if !exact.is_empty() || title.trim().is_empty() {
+        return exact;
+    }
+    pick(&|n| !n.trim().is_empty() && (title.contains(n) || n.contains(title)))
+}
+
 async fn collect_atspi_elements_for_window(
     conn: &zbus::Connection,
     win: &WindowInfo,
@@ -554,12 +572,13 @@ async fn collect_atspi_elements_for_window(
         let top_level = atspi_bus::children(conn, &service, &root_path).await;
         let top_names =
             join_all(top_level.iter().map(|(_, p)| atspi_bus::name(conn, &service, p))).await;
-        let same_title: Vec<String> = top_level
+        let own_tops: Vec<(String, String)> = top_level
             .iter()
             .zip(top_names)
-            .filter(|((srv, _), name)| *srv == service && name.as_deref() == Some(win.title.as_str()))
-            .map(|((_, p), _)| p.clone())
+            .filter(|((srv, _), _)| *srv == service)
+            .map(|((_, p), name)| (p.clone(), name.unwrap_or_default()))
             .collect();
+        let same_title = tops_for_title(&own_tops, &win.title);
         let mut frontier: Vec<(String, bool)> = if top_level.len() > 1 && !same_title.is_empty() {
             same_title.into_iter().map(|p| (p, false)).collect()
         } else {
@@ -877,7 +896,7 @@ fn store_tree(
     }
     let generations = services
         .iter()
-        .map(|s| (s.clone(), before.get(s).copied().unwrap_or(0)))
+        .map(|s| (s.clone(), before.get(s).or_else(|| before.get("")).copied().unwrap_or(0)))
         .collect();
     let cache = TREE_CACHE.get_or_init(Default::default);
     if let Ok(mut map) = cache.lock() {
@@ -1335,5 +1354,15 @@ mod tests {
             el(3, "C", None),
         ];
         assert!(!needs_ocr_fallback(&rich, true, true));
+    }
+
+    #[test]
+    fn window_title_picks_its_own_top_level() {
+        let t = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let tops = t(&[("/1", "belge.txt"), ("/2", "Ayarlar"), ("/3", "")]);
+        assert_eq!(tops_for_title(&tops, "belge.txt — Kate"), vec!["/1"]);
+        assert_eq!(tops_for_title(&tops, "Ayarlar"), vec!["/2"]);
+        assert!(tops_for_title(&tops, "Başka").is_empty());
+        assert!(tops_for_title(&tops, "").len() <= 1);
     }
 }

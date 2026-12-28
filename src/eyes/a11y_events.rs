@@ -8,7 +8,7 @@
 use crate::eyes::ui_atspi::resolve_atspi_bus_address;
 use futures_util::StreamExt;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -25,16 +25,22 @@ const EVENT_INTERFACES: &[&str] = &[
 
 static GENERATIONS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 static LISTENING: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
+// Kopuşta tüm servislerin nesli değişsin diye her kopuşta artar.
+static DISCONNECT_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// İzleyiciyi bir kez başlatır (sonraki çağrılar etkisiz). Bağlantı koparsa yeniden bağlanır.
 pub fn start() {
-    if LISTENING.swap(true, Ordering::SeqCst) {
+    // LISTENING yalnız abonelik kurulunca açılır; başlatma kilidi ayrıdır.
+    if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
     GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()));
     thread::spawn(|| loop {
         let _ = async_io::block_on(listen());
         // Kopukluk sırasında önbellek güvenilmez: tüm nesilleri geçersiz kıl.
+        LISTENING.store(false, Ordering::SeqCst);
+        DISCONNECT_EPOCH.fetch_add(1, Ordering::SeqCst);
         if let Some(g) = GENERATIONS.get() {
             if let Ok(mut map) = g.lock() {
                 for v in map.values_mut() {
@@ -51,8 +57,10 @@ pub fn generation(service: &str) -> Option<u64> {
     if !LISTENING.load(Ordering::SeqCst) {
         return None;
     }
+    let epoch = DISCONNECT_EPOCH.load(Ordering::SeqCst);
     let map = GENERATIONS.get()?.lock().ok()?;
-    Some(map.get(service).copied().unwrap_or(0))
+    // Haritada olmayan servis de kopuş sonrası eski nesli kullanmasın.
+    Some(epoch.wrapping_add(map.get(service).copied().unwrap_or(0)))
 }
 
 async fn listen() -> zbus::Result<()> {
@@ -81,6 +89,8 @@ async fn listen() -> zbus::Result<()> {
         .await?;
     }
 
+    // Abonelik tamamlanmadan önbellek etkin sayılmaz.
+    LISTENING.store(true, Ordering::SeqCst);
     let mut stream = zbus::MessageStream::from(&conn);
     while let Some(msg) = stream.next().await {
         let Ok(msg) = msg else { continue };
@@ -109,7 +119,14 @@ pub fn generations_snapshot() -> Option<HashMap<String, u64>> {
     if !LISTENING.load(Ordering::SeqCst) {
         return None;
     }
-    GENERATIONS.get()?.lock().ok().map(|m| m.clone())
+    let epoch = DISCONNECT_EPOCH.load(Ordering::SeqCst);
+    GENERATIONS.get()?.lock().ok().map(|m| {
+        let mut all: HashMap<String, u64> =
+            m.iter().map(|(k, v)| (k.clone(), epoch.wrapping_add(*v))).collect();
+        // Henüz olay göndermemiş servislerin nesli (`generation` onlar için de bunu döndürür).
+        all.insert(String::new(), epoch);
+        all
+    })
 }
 
 /// Eylem dönemi: pc-eye'ın her girdi eylemi (hangi süreçten gelirse gelsin) bunu artırır. Önbellek

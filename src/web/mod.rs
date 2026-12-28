@@ -1,27 +1,37 @@
-use crate::daemon::server::{
-    build_context_report, build_xray_for_target, spawn_background_collectors,
-};
+use crate::daemon::server::{build_context_report, build_xray_for_target};
 use crate::eyes::ui_atspi::inspect_window_ui;
 use crate::eyes::vision::{capture_vision, runtime_dir};
 use anyhow::Result;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// İstek başlıklarını okurken aşılmayacak üst sınır (istek satırı dâhil).
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 
 /// `http://127.0.0.1:<port>` üzerinde çalışan canlı PC-Eye Gözlem Sunucusu ve Web Dashboard.
 pub fn run_web_dashboard(port: u16) -> Result<()> {
-    let _bg_state = spawn_background_collectors();
+    // Telemetriyi yalnız daemon yazar; panel ayrı toplayıcı başlatmazsa dosyayı ezmez.
     let bind_addr = format!("127.0.0.1:{}", port);
     let listener = TcpListener::bind(&bind_addr)?;
     eprintln!("PC-Eye Canlı Gözlem Paneli aktif: http://{}", bind_addr);
 
+    let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming().flatten() {
+        // En fazla 32 eşzamanlı bağlantı: fazlası yeni iş parçacığı açmadan düşürülür.
+        if active.fetch_add(1, Ordering::SeqCst) >= 32 {
+            active.fetch_sub(1, Ordering::SeqCst);
+            continue;
+        }
+        let active = Arc::clone(&active);
         thread::spawn(move || {
             let _ = handle_http_client(stream, port);
+            active.fetch_sub(1, Ordering::SeqCst);
         });
     }
     Ok(())
@@ -31,9 +41,15 @@ fn handle_http_client(mut stream: TcpStream, port: u16) -> Result<()> {
     // Okuma zaman aşımı ve sınırlı boyut: veri göndermeyen ya da parçalı yazan bağlantı
     // dinleyiciyi kilitlemesin; başlıklar \r\n\r\n görülene dek okunur.
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
+    // Okuma zaman aşımı her read'de sıfırlanır; toplam süre sınırı yavaş damlatmayı keser.
+    let deadline = Instant::now() + Duration::from_secs(5);
     while buf.len() < MAX_REQUEST_BYTES && !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+        if Instant::now() >= deadline {
+            break;
+        }
         let n = stream.read(&mut chunk)?;
         if n == 0 {
             break;
@@ -54,6 +70,11 @@ fn handle_http_client(mut stream: TcpStream, port: u16) -> Result<()> {
         k.trim().eq_ignore_ascii_case("host").then(|| v.trim())
     });
     if !host_allowed(host, port) {
+        write_http_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden")?;
+        return Ok(());
+    }
+    // Host denetimi yetmez: yabancı Origin / cross-site istek paneli tetikleyemez.
+    if cross_origin_blocked(&req_str, port) {
         write_http_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden")?;
         return Ok(());
     }
@@ -105,14 +126,43 @@ fn host_allowed(host: Option<&str>, port: u16) -> bool {
     }
 }
 
+/// Bir başlığın değerini döndürür; ilk satır (istek satırı) atlanır.
+fn request_header<'a>(req_str: &'a str, key: &str) -> Option<&'a str> {
+    req_str.lines().skip(1).find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.trim().eq_ignore_ascii_case(key).then(|| v.trim())
+    })
+}
+
+/// Yabancı Origin ya da `Sec-Fetch-Site: cross-site` varsa panel isteği engellenir.
+fn cross_origin_blocked(req_str: &str, port: u16) -> bool {
+    if let Some(site) = request_header(req_str, "sec-fetch-site") {
+        if site.eq_ignore_ascii_case("cross-site") {
+            return true;
+        }
+    }
+    if let Some(origin) = request_header(req_str, "origin") {
+        let host_part = origin.split("://").nth(1).unwrap_or(origin).trim();
+        let allowed = host_part.eq_ignore_ascii_case(&format!("127.0.0.1:{}", port))
+            || host_part.eq_ignore_ascii_case(&format!("localhost:{}", port))
+            || host_part.eq_ignore_ascii_case("127.0.0.1")
+            || host_part.eq_ignore_ascii_case("localhost");
+        if !allowed {
+            return true;
+        }
+    }
+    false
+}
+
 fn write_http_response(
     stream: &mut TcpStream,
     status: &str,
     content_type: &str,
     body: &[u8],
 ) -> Result<()> {
+    // Yanıtlar başka kökenlere gömülemez/çerçevelenemez; türü de koklanamaz.
     let header = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors 'none'\r\nConnection: close\r\n\r\n",
         status,
         content_type,
         body.len()
@@ -228,5 +278,17 @@ mod tests {
         assert!(!host_allowed(Some("evil.example"), 7777));
         assert!(!host_allowed(Some("127.0.0.1:80"), 7777));
         assert!(!host_allowed(None, 7777));
+    }
+
+    #[test]
+    fn cross_origin_and_cross_site_are_blocked() {
+        let cross_site = "GET /api/v1/vision HTTP/1.1\r\nHost: 127.0.0.1:7777\r\nSec-Fetch-Site: cross-site\r\n\r\n";
+        assert!(cross_origin_blocked(cross_site, 7777));
+        let foreign = "GET / HTTP/1.1\r\nOrigin: https://evil.example\r\n\r\n";
+        assert!(cross_origin_blocked(foreign, 7777));
+        let local = "GET /api/v1/context HTTP/1.1\r\nOrigin: http://127.0.0.1:7777\r\nSec-Fetch-Site: same-origin\r\n\r\n";
+        assert!(!cross_origin_blocked(local, 7777));
+        let plain = "GET / HTTP/1.1\r\nHost: localhost:7777\r\n\r\n";
+        assert!(!cross_origin_blocked(plain, 7777));
     }
 }

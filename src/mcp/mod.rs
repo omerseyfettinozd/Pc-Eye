@@ -142,6 +142,8 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
 }
 
 /// Araç çağrısının üst süresi: varsayılan (ya da ortam değişkeni) ile aracın kendi `timeout_ms`'i + payın büyüğü.
+const MAX_OWN_TIMEOUT_MS: u64 = 600_000;
+
 fn tool_call_budget(args: &Value) -> Duration {
     let base = std::env::var("PC_EYE_TOOL_TIMEOUT_MS")
         .ok()
@@ -151,7 +153,8 @@ fn tool_call_budget(args: &Value) -> Duration {
     let own = args
         .get("timeout_ms")
         .and_then(|v| v.as_u64())
-        .map(|ms| ms.saturating_add(TOOL_TIMEOUT_SLACK_MS))
+        // Üst sınırsız değer aracı yıllarca bekletebilirdi.
+        .map(|ms| ms.min(MAX_OWN_TIMEOUT_MS).saturating_add(TOOL_TIMEOUT_SLACK_MS))
         .unwrap_or(0);
     Duration::from_millis(base.max(own))
 }
@@ -212,6 +215,45 @@ where
     }
 }
 
+/// `as i32` büyük sayıyı sessizce kesip başka bir sürecin bilgisini döndürüyordu.
+fn pid_arg(args: &Value) -> Result<Option<i32>> {
+    match args.get("pid").filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|&n| n > 0)
+            .map(Some)
+            .ok_or_else(|| anyhow::anyhow!("`pid` geçerli bir süreç numarası olmalı (verilen: {})", v)),
+    }
+}
+
+/// Komut dizisi: metin olmayan eleman atlanırsa başka bir komut çalışırdı.
+fn command_arg(args: &Value) -> Result<Vec<String>> {
+    args.get("command")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("`command` metin dizisi olmalı, ör. [\"kcalc\"]"))?
+        .iter()
+        .map(|x| {
+            x.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| anyhow::anyhow!("`command` yalnız metin içerebilir (verilen: {})", x))
+        })
+        .collect()
+}
+
+/// `pc_eye_vision` istemcide onaysız çalışabilen bir okuma aracı: var olan dosyanın üstüne yazamaz.
+fn check_vision_out(path: &str) -> Result<()> {
+    let p = std::path::Path::new(path);
+    if !p.extension().map_or(false, |e| e.eq_ignore_ascii_case("png")) {
+        anyhow::bail!("`out` .png ile bitmeli: {}", path);
+    }
+    if p.symlink_metadata().is_ok() {
+        anyhow::bail!("`out` zaten var, üstüne yazılmaz: {}", path);
+    }
+    Ok(())
+}
+
 fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
     crate::session::ensure_alive()?;
     let then_mode = args.get("then").and_then(|v| v.as_str()).unwrap_or("none");
@@ -269,6 +311,9 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
                     .and_then(|v| v.as_u64())
                     .unwrap_or(100);
                 let out_path = args.get("out").and_then(|v| v.as_str());
+                if let Some(p) = out_path {
+                    check_vision_out(p)?;
+                }
                 let rep = capture_frame_sequence(
                     win,
                     region,
@@ -311,19 +356,26 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
         }
         "pc_eye_xray" => {
             let win = args.get("window").and_then(|v| v.as_str());
-            let pid = args.get("pid").and_then(|v| v.as_i64()).map(|n| n as i32);
+            let pid = pid_arg(args)?;
             let rep = build_xray_for_target(win, pid)?;
             vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&rep)? })]
         }
         "pc_eye_processes" => {
             let query = args.get("match").and_then(|v| v.as_str());
-            let port = args.get("port").and_then(|v| v.as_u64()).map(|n| n as u16);
+            let port = match args.get("port").filter(|v| !v.is_null()) {
+                None => None,
+                Some(v) => Some(
+                    v.as_u64()
+                        .and_then(|n| u16::try_from(n).ok())
+                        .ok_or_else(|| anyhow::anyhow!("`port` 0-65535 olmalı (verilen: {})", v))?,
+                ),
+            };
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
             let found = crate::eyes::process_xray::find_processes(query, port, limit)?;
             vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&found)? })]
         }
         "pc_eye_logs" => {
-            let pid = args.get("pid").and_then(|v| v.as_i64()).map(|n| n as i32);
+            let pid = pid_arg(args)?;
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(30) as usize;
             let pids = pid.map(|p| vec![p]);
             let logs = query_recent_journal_logs(pids.as_deref(), limit)?;
@@ -482,15 +534,7 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
             vec![json!({ "type": "text", "text": serde_json::to_string(&out)? })]
         }
         "pc_eye_launch" => {
-            let cmd_arr: Vec<String> = args
-                .get("command")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let cmd_arr = command_arg(args)?;
             let ws = args.get("workspace").and_then(|v| v.as_str());
             let timeout = args
                 .get("timeout_ms")
@@ -646,7 +690,7 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
         }
         "xray" => {
             let win = args.get("window").and_then(|v| v.as_str());
-            let pid = args.get("pid").and_then(|v| v.as_i64()).map(|n| n as i32);
+            let pid = pid_arg(args)?;
             if let Ok(xr) = build_xray_for_target(win, pid) {
                 items.push(json!({ "type": "text", "text": serde_json::to_string_pretty(&xr)? }));
             }
@@ -1018,6 +1062,19 @@ fn mcp_tools_schema() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_and_commands_are_not_silently_changed() {
+        assert_eq!(pid_arg(&json!({"pid": 42})).unwrap(), Some(42));
+        assert_eq!(pid_arg(&json!({})).unwrap(), None);
+        assert!(pid_arg(&json!({"pid": 4294967297u64})).is_err());
+        assert!(pid_arg(&json!({"pid": "1"})).is_err());
+        assert!(command_arg(&json!({"command": ["sh", null, "x"]})).is_err());
+        assert!(command_arg(&json!({"command": "kcalc"})).is_err());
+        assert!(tool_call_budget(&json!({"timeout_ms": u64::MAX})) <= Duration::from_secs(700));
+        assert!(check_vision_out("/etc/passwd").is_err());
+        assert!(check_vision_out("/nonexistent/x.png").is_ok());
+    }
     use std::time::Instant;
 
     #[test]

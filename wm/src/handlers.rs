@@ -234,7 +234,8 @@ fn extract_dmabuf_image(
     let height = size.h as usize;
     let pixel_count = width
         .checked_mul(height)
-        .ok_or_else(|| "dmabuf pixel count overflow".to_string())?;
+        .filter(|&n| n <= MAX_SURFACE_PIXELS)
+        .ok_or_else(|| "dmabuf too large".to_string())?;
     let expected_bytes = pixel_count
         .checked_mul(4)
         .ok_or_else(|| "dmabuf byte size overflow".to_string())?;
@@ -344,6 +345,10 @@ fn extract_dmabuf_image(
     }))
 }
 
+/// Tek yüzey için piksel sınırı (8192×8192). Seyrek bir bellek dosyasıyla devasa tampon bildiren
+/// istemci kompozitörü bellek yetersizliğinden düşürebiliyordu.
+const MAX_SURFACE_PIXELS: usize = 8192 * 8192;
+
 fn extract_shm_image(buffer: &wl_buffer::WlBuffer) -> Result<Option<SurfaceImage>, String> {
     with_buffer_contents(buffer, |ptr, len, data| {
         if data.width <= 0 || data.height <= 0 || data.offset < 0 {
@@ -370,9 +375,10 @@ fn extract_shm_image(buffer: &wl_buffer::WlBuffer) -> Result<Option<SurfaceImage
             _ => return None,
         };
 
+        let pixel_count = width.checked_mul(height).filter(|&n| n <= MAX_SURFACE_PIXELS)?;
+
         // Safety: `with_buffer_contents` guarantees `ptr` is valid for `len` bytes during the closure.
         let pool = unsafe { std::slice::from_raw_parts(ptr, len) };
-        let pixel_count = width.checked_mul(height)?;
         let mut rgb = Vec::with_capacity(pixel_count * 3);
         let mut alpha = if has_alpha {
             Some(Vec::with_capacity(pixel_count))

@@ -47,9 +47,16 @@ fn describe(name: &Option<String>, mark: Option<usize>) -> String {
 
 /// Penceredeki eleman adları (taze okuma): beklenen metnin yerine ne çıktığını görmek için.
 fn visible_names(window: Option<&str>) -> Option<std::collections::BTreeSet<String>> {
-    with_fresh_reads(|| inspect_window_ui(window, None, 150))
-        .ok()
-        .map(|ui| ui.elements.into_iter().map(|e| e.name).filter(|n| !n.is_empty()).collect())
+    visible_names_capped(window).map(|(names, _)| names)
+}
+
+/// Adlar ve listenin 150 sınırında kesilip kesilmediği. Kesilme ham eleman sayısından anlaşılır:
+/// adsız ve yinelenen elemanlar kümede kaybolduğu için kümenin boyu yanıltıyordu.
+fn visible_names_capped(window: Option<&str>) -> Option<(std::collections::BTreeSet<String>, bool)> {
+    with_fresh_reads(|| inspect_window_ui(window, None, 150)).ok().map(|ui| {
+        let capped = ui.elements.len() >= 140;
+        (ui.elements.into_iter().map(|e| e.name).filter(|n| !n.is_empty()).collect(), capped)
+    })
 }
 
 /// Beklenen metni filtreli taze okumayla tüm ağaçta arar: `visible_names` ilk 150 elemanla
@@ -78,7 +85,9 @@ fn wait_text_with_baseline(
     let mut last_names = baseline.cloned();
     let mut last_change: Option<Instant> = None;
     loop {
-        let names = visible_names(window);
+        let read = visible_names_capped(window);
+        let capped = read.as_ref().map_or(true, |(_, capped)| *capped);
+        let names = read.map(|(names, _)| names);
         if let Some(n) = &names {
             if n.iter().any(|x| crate::eyes::fold(x).contains(&needle)) {
                 return Ok(start.elapsed().as_millis() as u64);
@@ -92,7 +101,7 @@ fn wait_text_with_baseline(
         }
         // Liste 150 sınırına dayandıysa metin kesilen kısımda olabilir: yalnız o zaman filtreli
         // ikinci okuma yapılır (her yoklamada ek okuma beklentiyi yavaşlatırdı).
-        if names.as_ref().map_or(true, |n| n.len() >= 140) && text_visible(window, text) {
+        if capped && text_visible(window, text) {
             return Ok(start.elapsed().as_millis() as u64);
         }
         // Çağıran açıkça daha uzun süre istediyse erken "duruldu" çıkışı beklemeyi kesmesin.
@@ -155,9 +164,9 @@ fn check_expect(
         Some(e) => e,
         // Beklenti yanlışlıkla adımın üst düzeyine yazılırsa (`{"click":"Tamam","gone":".."}`)
         // sessizce yutulmasın: `expect` yerine değerlendirilir.
-        None => match step.get("gone").and_then(Value::as_str) {
+        None => match step.get("gone") {
             Some(g) => {
-                top_gone = json!({ "gone": g });
+                top_gone = json!({ "gone": g.as_str().ok_or_else(|| anyhow!("gone metin olmalı"))? });
                 &top_gone
             }
             None => return Ok(None),
@@ -321,7 +330,7 @@ pub fn run_program(program: &Value, allow_protected: bool) -> Result<Value> {
                 // Iskalamış olabilecek bir tıklama tarife girmez.
                 portable = match (portable, o.portable, o.note.starts_with("görünür değişiklik yok")) {
                     (Some(mut acc), Some(mut p), false) => {
-                        for k in ["expect", "timeout_ms"] {
+                        for k in ["expect", "gone", "timeout_ms"] {
                             if let Some(v) = step.get(k) {
                                 p[k] = v.clone();
                             }

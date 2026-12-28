@@ -14,7 +14,7 @@ use crate::eyes::ocr::OcrWord;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -33,10 +33,34 @@ const SPAWN_BACKOFF: Duration = Duration::from_secs(60);
 
 /// Oturumdan bağımsız dizin: kullanıcının ve ajan oturumlarının süreçleri tek sunucuyu paylaşır.
 fn shared_dir() -> PathBuf {
-    let base = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    let dir = PathBuf::from(base).join("pc-eye");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    let uid = unsafe { libc::getuid() };
+    let mut candidates = Vec::new();
+    if let Ok(base) = std::env::var("XDG_RUNTIME_DIR") {
+        if !base.is_empty() {
+            candidates.push(PathBuf::from(base).join("pc-eye"));
+        }
+    }
+    candidates.push(PathBuf::from(format!("/tmp/pc-eye-{uid}")));
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            candidates.push(PathBuf::from(home).join(".cache/pc-eye"));
+        }
+    }
+    for dir in &candidates {
+        // Başkasına ait ya da bağ olan dizin ortak soketi ele geçirebilir.
+        if dir.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || m.uid() != uid) {
+            continue;
+        }
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        let _ = builder.create(dir);
+        if dir.symlink_metadata().is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink() && m.uid() == uid) {
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+            return dir.clone();
+        }
+    }
+    // Güvenli aday kalmadıysa başkasının dizinini kullanma.
+    PathBuf::from("/dev/null").join(format!("pc-eye-{uid}"))
 }
 
 pub fn socket_path() -> PathBuf {
@@ -128,8 +152,18 @@ pub fn run_server() -> Result<()> {
     let last_use = Arc::new(Mutex::new(Instant::now()));
     let active = Arc::new(AtomicUsize::new(0));
     let quit = Arc::new(AtomicBool::new(false));
+    // Kapanış kararı ile kabulü aynı kilitle sırala.
+    let closing = Arc::new(AtomicBool::new(false));
+    let accept_gate = Arc::new(Mutex::new(()));
     {
-        let (last_use, active, quit, path) = (last_use.clone(), active.clone(), quit.clone(), path.clone());
+        let (last_use, active, quit, path, closing, accept_gate) = (
+            last_use.clone(),
+            active.clone(),
+            quit.clone(),
+            path.clone(),
+            closing.clone(),
+            accept_gate.clone(),
+        );
         let idle = idle_limit();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(500));
@@ -137,7 +171,10 @@ pub fn run_server() -> Result<()> {
             if active.load(Ordering::SeqCst) == 0 && (idle_for >= idle || quit.load(Ordering::SeqCst)) {
                 // Önce soket kaldırılır: yeni istemciler yeni sunucu açar. Kuyrukta kalmış bağlantılar
                 // bitene kadar beklenir, sonra süreç (ve CUDA bağlamı) kapanır.
+                let accept_gate = accept_gate.lock().unwrap_or_else(|e| e.into_inner());
+                closing.store(true, Ordering::SeqCst);
                 let _ = std::fs::remove_file(&path);
+                drop(accept_gate);
                 std::thread::sleep(Duration::from_millis(300));
                 while active.load(Ordering::SeqCst) > 0 {
                     std::thread::sleep(Duration::from_millis(50));
@@ -147,17 +184,56 @@ pub fn run_server() -> Result<()> {
         });
     }
 
-    for stream in listener.incoming().flatten() {
-        active.fetch_add(1, Ordering::SeqCst);
+    // Kabul ile sayaç artışını kilit altında sırala; kapanışta yeni kabul alma.
+    let _ = listener.set_nonblocking(true);
+    loop {
+        // Bağlantı gelene dek çekirdekte uyunur; süre sınırı kapanış bayrağını görmek için.
+        let mut pfd = libc::pollfd {
+            fd: std::os::unix::io::AsRawFd::as_raw_fd(&listener),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        unsafe { libc::poll(&mut pfd, 1, 250) };
+        let mut closing_seen = false;
+        let stream = {
+            let _gate = accept_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if closing.load(Ordering::SeqCst) {
+                closing_seen = true;
+                None
+            } else {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        active.fetch_add(1, Ordering::SeqCst);
+                        Some(stream)
+                    }
+                    Err(_) => None,
+                }
+            }
+        };
+        if closing_seen {
+            while active.load(Ordering::SeqCst) > 0 {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            break;
+        }
+        let Some(stream) = stream else {
+            if pfd.revents != 0 {
+                // Kabul edilemeyen bağlantı (ör. dosya sınırı) işlemciyi döndürmesin.
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            continue;
+        };
+        let _ = stream.set_nonblocking(false);
         let (last_use, active, quit) = (last_use.clone(), active.clone(), quit.clone());
         std::thread::spawn(move || {
             if let Ok(newer_client) = handle(stream) {
                 if newer_client {
                     quit.store(true, Ordering::SeqCst);
                 }
-            }
-            if let Ok(mut t) = last_use.lock() {
-                *t = Instant::now();
+                // Boş yoklama bağlantıları boşta kapanmayı engellemesin.
+                if let Ok(mut t) = last_use.lock() {
+                    *t = Instant::now();
+                }
             }
             active.fetch_sub(1, Ordering::SeqCst);
         });
@@ -179,8 +255,9 @@ fn handle(stream: UnixStream) -> Result<bool> {
         if req["v"].as_u64() != Some(PROTO) {
             return Err(anyhow!("protokol uyuşmuyor"));
         }
-        let w = req["w"].as_u64().unwrap_or(0) as u32;
-        let h = req["h"].as_u64().unwrap_or(0) as u32;
+        // Daraltma sessizce yanlış boyutu geçerli sanır; taşanı sıfır say.
+        let w = u32::try_from(req["w"].as_u64().unwrap_or(0)).unwrap_or(0);
+        let h = u32::try_from(req["h"].as_u64().unwrap_or(0)).unwrap_or(0);
         if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || (w as u64) * (h as u64) > MAX_PIXELS {
             return Err(anyhow!("geçersiz görüntü boyutu {w}x{h}"));
         }
@@ -195,26 +272,41 @@ fn handle(stream: UnixStream) -> Result<bool> {
     Ok(newer_client)
 }
 
+/// Bağlantı kurulamadıysa sunucu başlatmak işe yarayabilir; sunucu yanıtı reddettiyse yaramaz.
+enum OnceFailure {
+    Unreachable(anyhow::Error),
+    Rejected(anyhow::Error),
+}
+
 fn try_once(img: &image::RgbImage) -> Result<Vec<OcrWord>> {
-    let mut stream = UnixStream::connect(socket_path())?;
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    try_once_inner(img).map_err(|f| match f {
+        OnceFailure::Unreachable(e) | OnceFailure::Rejected(e) => e,
+    })
+}
+
+fn try_once_inner(img: &image::RgbImage) -> std::result::Result<Vec<OcrWord>, OnceFailure> {
+    let mut stream = UnixStream::connect(socket_path()).map_err(|e| OnceFailure::Unreachable(e.into()))?;
+    stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(|e| OnceFailure::Unreachable(e.into()))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT)).map_err(|e| OnceFailure::Unreachable(e.into()))?;
     let (w, h) = img.dimensions();
     let header = json!({ "v": PROTO, "w": w, "h": h, "stamp": exe_stamp() });
-    writeln!(stream, "{}", header)?;
-    stream.write_all(img.as_raw())?;
+    writeln!(stream, "{}", header).map_err(|e| OnceFailure::Unreachable(e.into()))?;
+    stream.write_all(img.as_raw()).map_err(|e| OnceFailure::Unreachable(e.into()))?;
     let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line)?;
-    let reply: Value = serde_json::from_str(&line)?;
+    BufReader::new(stream).read_line(&mut line).map_err(|e| OnceFailure::Unreachable(e.into()))?;
+    let reply: Value = serde_json::from_str(&line).map_err(|e| OnceFailure::Unreachable(e.into()))?;
     if reply["ok"].as_bool() != Some(true) {
-        return Err(anyhow!("ocr-server: {}", reply["error"].as_str().unwrap_or("bilinmeyen hata")));
+        return Err(OnceFailure::Rejected(anyhow!("ocr-server: {}", reply["error"].as_str().unwrap_or("bilinmeyen hata"))));
     }
-    reply["words"]
+    let words = reply["words"]
         .as_array()
-        .ok_or_else(|| anyhow!("ocr-server yanıtı bozuk"))?
+        .ok_or_else(|| anyhow!("ocr-server yanıtı bozuk"))
+        .map_err(OnceFailure::Rejected)?
         .iter()
         .map(|v| word_from_json(v).ok_or_else(|| anyhow!("ocr-server kelimesi bozuk")))
-        .collect()
+        .collect::<std::result::Result<Vec<OcrWord>, anyhow::Error>>()
+        .map_err(OnceFailure::Rejected)?;
+    Ok(words)
 }
 
 fn backoff() -> &'static Mutex<Option<Instant>> {
@@ -239,17 +331,27 @@ fn spawn_and_wait() -> bool {
         .process_group(0)
         .spawn();
     let Ok(mut child) = child else { return false };
-    // Sunucu bu istemciden önce kapanırsa zombi kalmasın.
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
     let deadline = Instant::now() + SPAWN_WAIT;
     while Instant::now() < deadline {
         if UnixStream::connect(socket_path()).is_ok() {
+            // Sunucu açıldı; istemciden önce kapanırsa zombi kalmasın.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
             return true;
+        }
+        // Erken çıkan sunucu tüm bekleme süresini doldurmasın.
+        match child.try_wait() {
+            Ok(Some(_)) => return false,
+            Ok(None) => {}
+            Err(_) => return false,
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    // Süre dolsa da süreç yaşıyor olabilir; çıkışında zombi kalmasın.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     false
 }
 
@@ -267,6 +369,10 @@ pub fn prewarm() {
         if UnixStream::connect(socket_path()).is_ok() {
             return;
         }
+        // Geri çekilme sürerken sunucu açmayı yeniden deneme.
+        if backoff().lock().is_ok_and(|b| b.is_some_and(|t| t.elapsed() < SPAWN_BACKOFF)) {
+            return;
+        }
         static SPAWN_GUARD: Mutex<()> = Mutex::new(());
         let Ok(_g) = SPAWN_GUARD.try_lock() else { return };
         if !spawn_and_wait() {
@@ -279,19 +385,28 @@ pub fn prewarm() {
 
 /// Paylaşılan sunucuda tanır; yoksa açar. Hata: çağıran süreç içi motora düşer.
 pub fn recognize_remote(img: &image::RgbImage) -> Result<Vec<OcrWord>> {
+    // Boyut sınırı sunucuda da var; reddedilecek görseli gönderme.
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || (w as u64) * (h as u64) > MAX_PIXELS {
+        return Err(anyhow!("geçersiz görüntü boyutu {w}x{h}"));
+    }
     if let Ok(b) = backoff().lock() {
         if b.is_some_and(|t| t.elapsed() < SPAWN_BACKOFF) {
             return Err(anyhow!("ocr-server kısa süre önce açılamadı"));
         }
     }
-    if let Ok(words) = try_once(img) {
-        return Ok(words);
+    match try_once_inner(img) {
+        Ok(words) => return Ok(words),
+        Err(OnceFailure::Rejected(e)) => return Err(e),
+        Err(OnceFailure::Unreachable(_)) => {}
     }
     // Aynı süreçte eşzamanlı çağrılar tek başlatma yapsın.
     static SPAWN: Mutex<()> = Mutex::new(());
     let _g = SPAWN.lock();
-    if let Ok(words) = try_once(img) {
-        return Ok(words);
+    match try_once_inner(img) {
+        Ok(words) => return Ok(words),
+        Err(OnceFailure::Rejected(e)) => return Err(e),
+        Err(OnceFailure::Unreachable(_)) => {}
     }
     if !spawn_and_wait() {
         if let Ok(mut b) = backoff().lock() {
@@ -326,6 +441,27 @@ mod tests {
         assert_eq!(back.conf, 87.5);
         assert_eq!(back.text, "Kaydet ğüş");
         assert!(word_from_json(&json!([1, 2])).is_none());
+    }
+
+    #[test]
+    fn oversized_width_is_rejected_without_body() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        client.write_all(b"{\"v\":1,\"w\":4294967300,\"h\":10,\"stamp\":0}\n").unwrap();
+        assert!(!handle(server).unwrap());
+        let mut line = String::new();
+        BufReader::new(client).read_line(&mut line).unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["ok"].as_bool(), Some(false));
+        assert_eq!(reply["error"].as_str(), Some("geçersiz görüntü boyutu 0x10"));
+    }
+
+    #[test]
+    fn oversized_image_is_rejected_before_connect() {
+        let img = image::RgbImage::from_pixel(16385, 1, image::Rgb([0, 0, 0]));
+        match recognize_remote(&img) {
+            Ok(_) => panic!("boyut sınırı aşan görüntü kabul edildi"),
+            Err(e) => assert_eq!(e.to_string(), "geçersiz görüntü boyutu 16385x1"),
+        }
     }
 
     /// Gerçek modelle uçtan uca: `cargo test -- --ignored ocr_server_end_to_end` (kurulu modeller ve

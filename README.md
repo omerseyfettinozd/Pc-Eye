@@ -61,6 +61,12 @@ PC_EYE_SESSION=agent pc-eye snapshot      # windows and the elements of the acti
 pc-eye session stop agent
 ```
 
+Run a program and find out why it died, in one call (exit code or signal, stack trace, last output):
+
+```bash
+pc-eye diagnose -- ./my-app
+```
+
 All commands: `pc-eye --help`. CLI messages are currently in Turkish.
 
 ## Safety model
@@ -73,13 +79,19 @@ not a sandbox. Details and known limits: [SECURITY.md](SECURITY.md).
 - Input to password managers is refused, as is input while a polkit, pinentry or lock prompt is present.
 - The browser bridge refuses banking, payment and identity-provider sites and hides secret field values.
 - The isolated session separates screen, input and apps, but shares your files, processes and network.
+- `pc-eye stop` halts all agent input at once (bind it to a key), `pc-eye resume` lifts it. `pc-eye actions`
+  lists what was done; typed text is masked.
+- `pc-eye mcp --read-only`, `--scope <window or app>` and `--confirm` narrow what a connected agent may do.
+- Browser recipes replay only on the site they were recorded on. Read an imported one with
+  `pc-eye recipe show` before running it.
 - What the agent reads (screen text, logs, clipboard) goes to the model you connected.
 
 ## Limits
 
 - Controlling your own desktop requires **Hyprland**.
-- The isolated session elsewhere (GNOME, KDE and others) is experimental and has not been tested on a real
-  GNOME or KDE system.
+- The isolated session does not need Hyprland: the tool suite passes 31/31 under KDE's compositor (KWin, run
+  headless on the same machine), and the session also opens with no desktop at all. A full KDE or GNOME
+  installation has not been tested.
 - Tested on CachyOS; other distributions are unverified, and only x86_64 is targeted.
 - Applications without an accessibility tree (many Electron apps, games) are read with OCR, which is slower
   and less exact.

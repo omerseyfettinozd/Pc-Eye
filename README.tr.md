@@ -75,6 +75,18 @@ PC_EYE_SESSION=agent pc-eye launch -- kate
 ### Temel CLI Komutları
 
 ```bash
+# Çalıştır, çökerse nedenini bul: çıkış kodu/sinyal, yığın izi, son çıktı; yaşıyorsa pencere ve portlar
+pc-eye diagnose -- ./uygulamam
+
+# Acil durdurma (bir kısayola bağlayın), devam, yapılanların günlüğü (yazılan metin maskeli)
+pc-eye stop; pc-eye resume; pc-eye actions --last 20
+
+# Ajanı sınırla: yalnız okuma, yalnız belirli pencere/uygulama, geri alınamaz tıklamada onay
+pc-eye mcp --read-only | --scope kate | --confirm
+
+# Tarif paylaş: tarayıcı tarifi yalnız kaydedildiği sitede oynar; içe aktarılanı önce okuyun
+pc-eye recipe export <id> > form.json; pc-eye recipe import form.json; pc-eye recipe show <id>
+
 # Sistem yetenek, OCR, AT-SPI2, GPU ve arka plan daemon kontrolü
 pc-eye doctor
 

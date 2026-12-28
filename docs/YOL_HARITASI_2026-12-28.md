@@ -107,9 +107,13 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - 1, 2, 3, 5 ve 6 tamam. 4'ün pano kısmı tamam, **AT-SPI veri yolu yalıtımı kaldı**. 7 (doğrulanmamış bulgular) kaldı.
 - Uygulama başlatma artık kurulu masaüstü uygulamalarıyla sınırlı. Geliştirilen bir uygulama için kullanıcı
   `~/.config/pc-eye/launch-allow` dosyasına yolu (dosya ya da klasör) bir satır olarak ekler.
+
+**Durum (2026-12-29):** 4 ve 7 de tamam; F11 kapandı. Oturumun erişilebilirlik yolu artık kendine özel
+(`dbus-daemon` yoksa kullanıcınınki paylaşılır).
+
 - Bilinen sınır: uçbirim argümansız açılabilir ve ajan içine yazabilir. Bunu kapsam sınırı (F14) çözer.
 - Uzun metin yazılırken odak yalnız başta denetlenir; yazma ortasında çalınan odak yakalanmaz.
-- Zaman aşımına uğrayan çok adımlı **tarayıcı** programı (`browser run`) eklentide sürmeye devam edebilir.
+- Zaman aşımına uğrayan tarayıcı programı artık her adımda denetlenir ve sürmez (F14).
 
 ### F12 — Kurulabilir sürüm (v0.4)
 
@@ -117,6 +121,7 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - `pc-eye init`: MCP kaydı, skill kurulumu, `doctor`. Ardından AUR paketi ve Claude Code eklentisi.
 - İngilizce README, kısa tanıtım kaydı, `SECURITY.md`. Eski "V2/V3" adlarının temizliği.
 - **Kabul:** temiz bir Arch kurulumunda tek komutla kurulup ilk görev tamamlanır.
+- **Durum:** kod ve CI hazır. Sürüm etiketi ve AUR yayını kullanıcı kararı; temiz kurulumda denenmedi.
 
 ### F13 — Yeniden ölçüm (F12 ile paralel yürüyebilir)
 
@@ -124,6 +129,7 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - Web: agent-browser 0.45, Playwright MCP 0.0.88. Hazır olan OSWorld Calc koşucusu ilk kez koşulur.
 - En az bir rakibin kendi görevleri de eklenir; ev sahibi avantajı böyle azalır.
 - **Kabul:** `LEADERBOARD.md` yenilenir; kaybettiğimiz görevler de yazılır. Sonuç F15–F17'nin sırasını değiştirebilir.
+- **Durum:** yapılmadı; rakipleri indirmek ve model kotası harcamak kullanıcı onayı bekliyor.
 
 ### F14 — Kullanıcı denetimi
 
@@ -137,6 +143,8 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - Önce yalnız **yalıtılmış oturum**: `pc-eye-wm` kendi kompozitörümüz, bu yüzden ucuz. GNOME ve KDE'de sanal makinede dene.
 - Kullanıcının kendi masaüstünü yönetmek Hyprland'de kalır; diğerlerine talep görülürse bakılır.
 - **Kabul:** GNOME ve KDE'de araç ölçümü en az 28/31.
+- **Durum:** KDE'nin kompozitörü (gizli `kwin_wayland`, Hyprland değişkenleri kaldırılmış) altında 31/31,
+  sızıntı 0; hiç kompozitör yokken de oturum açılıyor. Aynı makinede yapıldı; GNOME ve gerçek kurulum denenmedi.
 
 ### F16 — Chromium ve Electron
 
@@ -149,6 +157,8 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 - Sistem gözlemini ürünleştirme: "uygulamayı çalıştır, çökerse nedenini bul" tek çağrıda (günlük + coredump + port + ekran).
 - Tariflerin paylaşılabilir ve sitesine bağlı olması; zamanlanmış çalıştırma.
 - Kullanıcının masaüstünde imleci almadan arka plan eylemi (hypruse ve computer-use-linux'ta var).
+- **Durum:** `pc-eye diagnose` ve siteye bağlı, dışa/içe aktarılabilir tarifler tamam. Zamanlanmış çalıştırma
+  yapılmadı. İmleçsiz eylem kısmen var: `click-ui --prefer-dbus` ve `--set-text`; genel çözüm yapılmadı.
 
 ### Şimdilik yapılmayacaklar
 

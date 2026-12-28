@@ -188,18 +188,24 @@ where
     F: FnOnce() -> Result<T> + Send + 'static,
 {
     let (tx, rx) = mpsc::channel();
+    let cancelled = crate::director::cancel::CancelFlag::default();
+    let flag = cancelled.clone();
     std::thread::Builder::new()
         .name(format!("mcp-{}", name))
         .spawn(move || {
+            crate::director::cancel::bind(flag);
             let _ = tx.send(work());
         })?;
     match rx.recv_timeout(budget) {
         Ok(result) => result,
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(anyhow::anyhow!(
-            "`{}` aracı {} ms üst süreyi aştı; çağrı iptal edildi",
-            name,
-            budget.as_millis()
-        )),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(anyhow::anyhow!(
+                "`{}` aracı {} ms üst süreyi aştı; kalan girdiler iptal edildi. Önceki adımlar gerçekleşmiş olabilir: devam etmeden durumu oku",
+                name,
+                budget.as_millis()
+            ))
+        }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             Err(anyhow::anyhow!("`{}` aracı sonuç vermeden çöktü", name))
         }
@@ -363,7 +369,11 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
         "pc_eye_input" => {
             // Koordinatla girdi yeniden oynatılamaz: tarif izi burada kopar.
             crate::director::recipes::break_trail();
-            let op = args.get("op").and_then(|v| v.as_str()).unwrap_or("click");
+            // Yanlış adlı argüman (`action`) varsayılan tıklamaya düşmesin: eylem açıkça istenmeli.
+            let op = args
+                .get("op")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("op gerekli: click | move | drag | scroll | type | key"))?;
             let allow_prot = crate::director::guard::mcp_allow_protected(
                 args.get("allow_protected").and_then(|v| v.as_bool()).unwrap_or(false),
             );
@@ -486,7 +496,7 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
                 .get("timeout_ms")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(3000);
-            crate::director::guard::enforce_mcp_launch_policy(&cmd_arr)?;
+            crate::director::launch_policy::enforce_mcp_launch_policy(&cmd_arr)?;
             let rec = launch_application(&cmd_arr, ws, timeout)?;
             vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&rec)? })]
         }
@@ -516,6 +526,9 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Result<Vec<Value>> {
                 .map_err(|e| anyhow::anyhow!(e))?;
             // Satır başına bir olay: JSON dizisinden belirgin daha az token.
             let mut text = format!("last_seq: {}  dropped: {}\n", rep["last_seq"], rep["dropped"]);
+            if rep["more"] == true {
+                text.push_str(&format!("more: true — continue with since={}\n", rep["next_since"]));
+            }
             for e in rep["events"].as_array().into_iter().flatten() {
                 text.push_str(&format!("{} {} {}\n", e["seq"], e["kind"].as_str().unwrap_or("?"), e["payload"].as_str().unwrap_or("")));
             }
@@ -900,7 +913,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "pc_eye_launch",
-            "description": "Start an app, capture its output, return the new window. Inline shell/interpreter code (sh -c, python -c) is refused.",
+            "description": "Start an app, capture its output, return the new window. Only installed desktop apps (their own options, files, http(s) URLs) and paths the user listed in ~/.config/pc-eye/launch-allow; terminals open without arguments; shells, interpreters and wrappers are refused.",
             "annotations": { "readOnlyHint": false, "destructiveHint": true },
             "inputSchema": { "type": "object", "required": ["command"], "properties": {
                 "command": { "type": "array", "items": { "type": "string" } },
@@ -976,7 +989,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "pc_eye_events",
-            "description": "Background event stream since `since` (seq; pass the previous last_seq — nothing is lost between calls): file (Downloads/Desktop written|deleted|moved), journal (warnings+), coredump, unit (systemd service result), network, plus window events. kinds filters, e.g. [\"file\",\"unit\"].",
+            "description": "Background event stream since `since` (seq; pass the previous last_seq, or the given next since when `more: true` — nothing is lost between calls): file (Downloads/Desktop written|deleted|moved), journal (warnings+), coredump, unit (systemd service result), network, plus window events. kinds filters, e.g. [\"file\",\"unit\"].",
             "annotations": { "readOnlyHint": true },
             "inputSchema": { "type": "object", "properties": {
                 "since": { "type": "integer" },
@@ -1016,6 +1029,20 @@ mod tests {
         });
         assert!(started.elapsed() < Duration::from_secs(1));
         assert!(res.unwrap_err().to_string().contains("üst süreyi aştı"));
+    }
+
+    // "İptal edildi" denen çağrı arkada sürüyordu: süre dolduktan sonra eylem denetimi reddetmeli.
+    #[test]
+    fn timed_out_tool_cannot_act_afterwards() {
+        let (tx, rx) = mpsc::channel();
+        let res: Result<()> = run_with_deadline("slow", Duration::from_millis(50), move || {
+            let before = crate::director::cancel::check().is_ok();
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = tx.send((before, crate::director::cancel::check().is_ok()));
+            Ok(())
+        });
+        assert!(res.is_err());
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (true, false));
     }
 
     #[test]

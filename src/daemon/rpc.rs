@@ -171,19 +171,42 @@ fn filter_events_from_ring(
     // ilerisindedir. Hiçbir şey dönmemek yerine baştan verilir ve `restarted` ile bildirilir.
     let restarted = since > last_seq;
     let since = if restarted { 0 } else { since };
-    let (items, dropped) = match kinds {
+    // En yeni olaylar yalnız ilk çağrıda verilir; yeniden başlamada baştan ve sırayla okunur.
+    let first_call = since == 0 && !restarted;
+    let limit = limit.max(1);
+    // Süzgeçsiz dal da since'ten sonraki en eski `limit` olayı dönmeli; yoksa aradakiler kaybolur.
+    let (items, dropped, more) = match kinds {
         Some(allowed) => {
             // Tür süzgeci limitten önce uygulanır ve since'ten sonraki EN ESKİ `limit` öğe döner: en
             // yenileri seçmek, istemci sonraki çağrıda son seq'ten devam edince aradakileri kaybettirirdi.
             let (all, dropped) = ring.since_seq(since, ring.capacity());
-            let filtered: Vec<_> = all
+            let mut filtered: Vec<_> = all
                 .into_iter()
                 .filter(|item| allowed.iter().any(|k| k == &item.data.kind))
-                .take(limit)
+                .take(limit.saturating_add(1))
                 .collect();
-            (filtered, dropped)
+            let more = filtered.len() > limit;
+            filtered.truncate(limit);
+            (filtered, dropped, more)
         }
-        None => ring.since_seq(since, limit),
+        None if first_call => {
+            // İlk çağrıda bugünkü en yeni `limit` davranışı korunur.
+            let (items, dropped) = ring.since_seq(since, limit);
+            (items, dropped, false)
+        }
+        None => {
+            let (all, dropped) = ring.since_seq(since, ring.capacity());
+            let mut items: Vec<_> = all.into_iter().take(limit.saturating_add(1)).collect();
+            let more = items.len() > limit;
+            items.truncate(limit);
+            (items, dropped, more)
+        }
+    };
+    // `more` iken `last_seq`'ten devam etmek aradaki olayları atlardı; dönen son seq korunur.
+    let next_since = if more {
+        items.last().map(|item| item.seq).unwrap_or(since)
+    } else {
+        last_seq
     };
     let events: Vec<Value> = items
         .into_iter()
@@ -199,6 +222,8 @@ fn filter_events_from_ring(
     json!({
         "events": events,
         "last_seq": last_seq,
+        "next_since": next_since,
+        "more": more,
         "dropped": dropped,
         "restarted": restarted,
     })
@@ -227,5 +252,109 @@ mod tests {
         assert_eq!(arr[0]["t"], 30);
         assert_eq!(arr[1]["seq"], 5);
         assert_eq!(arr[1]["payload"], "j3");
+    }
+
+    #[test]
+    fn test_filter_events_no_kinds_oldest_limit_and_more() {
+        let mut ring = SeqRingBuffer::new(10);
+        for i in 1..=6u64 {
+            ring.push_at(
+                CompositorEvent { kind: "journal".into(), payload: format!("j{}", i) },
+                i * 10,
+            );
+        }
+
+        let out = filter_events_from_ring(&ring, 1, None, 2);
+        assert_eq!(out["last_seq"], 6);
+        assert_eq!(out["more"].as_bool(), Some(true));
+        assert_eq!(out["next_since"], 3);
+        let arr = out["events"].as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["seq"], 2);
+        assert_eq!(arr[1]["seq"], 3);
+
+        let out = filter_events_from_ring(&ring, out["next_since"].as_u64().unwrap(), None, 2);
+        assert_eq!(out["more"].as_bool(), Some(true));
+        assert_eq!(out["next_since"], 5);
+        let arr = out["events"].as_array().unwrap();
+        assert_eq!(arr[0]["seq"], 4);
+        assert_eq!(arr[1]["seq"], 5);
+
+        let out = filter_events_from_ring(&ring, out["next_since"].as_u64().unwrap(), None, 2);
+        assert_eq!(out["more"].as_bool(), Some(false));
+        assert_eq!(out["next_since"], 6);
+        let arr = out["events"].as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["seq"], 6);
+    }
+
+    #[test]
+    fn test_filter_events_since_zero_keeps_newest_and_more_false() {
+        let mut ring = SeqRingBuffer::new(10);
+        for i in 1..=6u64 {
+            ring.push_at(
+                CompositorEvent { kind: "journal".into(), payload: format!("j{}", i) },
+                i * 10,
+            );
+        }
+
+        let out = filter_events_from_ring(&ring, 0, None, 2);
+        assert_eq!(out["more"].as_bool(), Some(false));
+        assert_eq!(out["next_since"], 6);
+        assert_eq!(out["last_seq"], 6);
+        let arr = out["events"].as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["seq"], 5);
+        assert_eq!(arr[1]["seq"], 6);
+    }
+
+    #[test]
+    fn test_filter_events_restart_and_first_kinds_call_lose_nothing() {
+        let mut ring = SeqRingBuffer::new(10);
+        for i in 1..=5u64 {
+            ring.push_at(CompositorEvent { kind: "file".into(), payload: format!("f{}", i) }, i);
+        }
+        let kinds = vec!["file".to_string()];
+        // Yeniden başlayan daemon (since ileride) ve süzgeçli ilk çağrı: baştan, eksiksiz.
+        for (first, kinds) in [(99, None), (0, Some(&kinds))] {
+            let (mut since, mut seen) = (first, Vec::new());
+            loop {
+                let out = filter_events_from_ring(&ring, since, kinds.map(|k| k.as_slice()), 2);
+                seen.extend(out["events"].as_array().unwrap().iter().map(|e| e["seq"].as_u64().unwrap()));
+                since = out["next_since"].as_u64().unwrap();
+                if out["more"] == false {
+                    break;
+                }
+            }
+            assert_eq!(seen, [1, 2, 3, 4, 5]);
+        }
+        assert_eq!(filter_events_from_ring(&ring, 1, None, 0)["events"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_filter_events_kinds_more_and_next_since() {
+        let mut ring = SeqRingBuffer::new(10);
+        for (kind, payload) in [("journal", "j1"), ("file", "f1"), ("journal", "j2"), ("file", "f2"), ("journal", "j3")] {
+            ring.push_at(
+                CompositorEvent { kind: kind.into(), payload: payload.into() },
+                10,
+            );
+        }
+        let kinds = vec!["journal".to_string()];
+
+        let out = filter_events_from_ring(&ring, 1, Some(&kinds), 1);
+        assert_eq!(out["more"].as_bool(), Some(true));
+        assert_eq!(out["next_since"], 3);
+        assert_eq!(out["last_seq"], 5);
+        let arr = out["events"].as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["seq"], 3);
+
+        let out = filter_events_from_ring(&ring, out["next_since"].as_u64().unwrap(), Some(&kinds), 1);
+        assert_eq!(out["more"].as_bool(), Some(false));
+        assert_eq!(out["next_since"], 5);
+        let arr = out["events"].as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["seq"], 5);
     }
 }

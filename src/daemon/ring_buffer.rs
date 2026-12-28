@@ -140,8 +140,9 @@ impl<T: Clone> SeqRingBuffer<T> {
     /// Ayrıca istemcinin çok geride kalıp kalmadığını (`dropped_count`) bildirir.
     pub fn since_seq(&self, seq_since: u64, limit: usize) -> (Vec<SeqItem<T>>, u64) {
         let first_available = self.buf.front().map(|i| i.seq).unwrap_or(self.next_seq);
-        let dropped = if seq_since > 0 && first_available > seq_since + 1 {
-            first_available - (seq_since + 1)
+        // `seq_since == u64::MAX` ise `+1` taşar; saturating_add yanlış dropped'ı engeller.
+        let dropped = if seq_since > 0 && first_available > seq_since.saturating_add(1) {
+            first_available - seq_since.saturating_add(1)
         } else {
             0
         };
@@ -200,6 +201,17 @@ mod tests {
         assert_eq!(dropped2, 1);
         assert_eq!(delta2.len(), 3);
         assert_eq!(delta2[0].seq, 3);
+    }
+
+    #[test]
+    fn test_since_seq_max_does_not_overflow() {
+        let mut rb = SeqRingBuffer::new(3);
+        rb.push_at("a", 100);
+        rb.push_at("b", 200);
+        // `since == u64::MAX` taşma yapmamalı ve yanlış dropped üretmemeli.
+        let (delta, dropped) = rb.since_seq(u64::MAX, 10);
+        assert!(delta.is_empty());
+        assert_eq!(dropped, 0);
     }
 
     #[test]

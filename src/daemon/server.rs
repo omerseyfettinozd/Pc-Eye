@@ -253,6 +253,20 @@ pub fn spawn_background_collectors() -> Arc<Mutex<LiveDaemonState>> {
     state
 }
 
+/// `since`'ten önce düşen ilk olaydan kayıp sayısını hesaplar.
+/// `since == u64::MAX` ise `+1` taşar; saturating_add bunu engeller.
+fn dropped_events_since(first_seq: Option<u64>, since: u64) -> u64 {
+    first_seq
+        .map(|seq| {
+            if since > 0 && seq > since.saturating_add(1) {
+                seq - since.saturating_add(1)
+            } else {
+                0
+            }
+        })
+        .unwrap_or(0)
+}
+
 /// Tek çağrıda birleşik `SystemContextReport` (`pc_eye_context`) üretir.
 pub fn build_context_report(seq_since: Option<u64>) -> Result<SystemContextReport> {
     let ts = now_ms();
@@ -310,11 +324,10 @@ pub fn build_context_report(seq_since: Option<u64>) -> Result<SystemContextRepor
     let (recent_logs, _) = log_ring.since_seq(0, 15);
     // Olay kaybı gerçek olay geçmişinden hesaplanır: günlük halkasından türetilince daima 0
     // kalıyor ve ajan kaçırdığı olayları öğrenemiyordu.
-    let dropped_events = telemetry
-        .recent_events
-        .first()
-        .map(|e| if since > 0 && e.seq > since + 1 { e.seq - (since + 1) } else { 0 })
-        .unwrap_or(0);
+    let dropped_events = dropped_events_since(
+        telemetry.recent_events.first().map(|e| e.seq),
+        since,
+    );
 
     Ok(SystemContextReport {
         // Döndürülen seq olay uzayından gelir; `seq_since` filtresi `recent_events` seq'iyle
@@ -387,4 +400,17 @@ pub fn build_xray_for_target(
     }
 
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_dropped_events_since_max_does_not_overflow() {
+        assert_eq!(dropped_events_since(Some(3), u64::MAX), 0);
+        assert_eq!(dropped_events_since(None, u64::MAX), 0);
+        assert_eq!(dropped_events_since(Some(5), 1), 3);
+        assert_eq!(dropped_events_since(Some(5), 0), 0);
+    }
 }

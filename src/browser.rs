@@ -33,6 +33,7 @@ const MAX_OUTBOUND_FRAME: usize = 1024 * 1024;
 const MAX_INBOUND_FRAME: usize = 64 * 1024 * 1024;
 const MAX_CLIENT_LINE: usize = 1024 * 1024;
 const ACTION_LOG_ROTATE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_CLIENT_TIMEOUT_MS: u64 = 600_000;
 
 const EXT_MANIFEST_JSON: &str = include_str!("../extension/manifest.json");
 const EXT_BACKGROUND_JS: &str = include_str!("../extension/background.js");
@@ -71,27 +72,35 @@ pub(crate) struct FilterConfig {
 }
 
 impl FilterConfig {
-    pub(crate) fn from_path(path: &Path) -> Self {
-        let Ok(raw) = fs::read_to_string(path) else {
-            return Self::default();
-        };
-        Self::from_json_str(&raw)
+    // Yalnız dosya yokluğu varsayılan sayılır: bozuk dosyada kullanıcının yasakları sessizce düşmesin.
+    pub(crate) fn from_path(path: &Path) -> Result<Self> {
+        match fs::read_to_string(path) {
+            Ok(raw) => Self::from_json_str(&raw).with_context(|| {
+                format!("yasak liste dosyası geçersiz, düzeltin: {}", path.display())
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e).with_context(|| {
+                format!("yasak liste dosyası okunamadı: {}", path.display())
+            }),
+        }
     }
 
-    pub(crate) fn from_json_str(raw: &str) -> Self {
-        let Ok(parsed) = serde_json::from_str::<FilterConfig>(raw) else {
-            return Self::default();
-        };
+    pub(crate) fn load() -> Result<Self> {
+        Self::from_path(&config_file_path()?)
+    }
+
+    pub(crate) fn from_json_str(raw: &str) -> Result<Self> {
+        let parsed = serde_json::from_str::<FilterConfig>(raw).context("geçersiz JSON")?;
         let clean = |list: Vec<String>| -> Vec<String> {
             list.into_iter()
                 .map(|s| s.trim().to_lowercase())
                 .filter(|s| !s.is_empty())
                 .collect()
         };
-        Self {
+        Ok(Self {
             deny: clean(parsed.deny),
             allow: clean(parsed.allow),
-        }
+        })
     }
 
     pub(crate) fn to_config_message(&self) -> Value {
@@ -107,14 +116,26 @@ impl FilterConfig {
 
     pub(crate) fn is_host_denied(&self, host: &str) -> bool {
         let h = host.trim().to_lowercase();
+        let h = h.trim_end_matches('.');
         if h.is_empty() {
             return false;
         }
-        if self.allow.iter().any(|pat| h.contains(pat.as_str())) {
+        // İzin yalnız tam ad ya da alt alan adıdır: alt dizgi eşleşmesi `izinli.paypal.com` gibi
+        // adlarla ilgisiz yasakları da kapatıyordu.
+        if self
+            .allow
+            .iter()
+            .any(|pat| h == pat || h.ends_with(&format!(".{}", pat)))
+        {
             return false;
         }
-        BUILTIN_DENY_PATTERNS.iter().any(|pat| h.contains(pat))
-            || self.deny.iter().any(|pat| h.contains(pat.as_str()))
+        BUILTIN_DENY_PATTERNS
+            .iter()
+            .copied()
+            .chain(self.deny.iter().map(String::as_str))
+            // Noktasız anahtar sözcük (`bank`) izin listesinde aynen geçerse kapanır; alan adı kapanmaz.
+            .filter(|pat| pat.contains('.') || !self.allow.iter().any(|a| a == pat))
+            .any(|pat| h.contains(pat))
     }
 }
 
@@ -341,36 +362,77 @@ impl<W: Write + Send + 'static> HostState<W> {
     }
 }
 
-// Hassas alanları (text/code) uzunlukla maskeler; navigate URL'sinden sorgu ve parça kısmını kırpar.
+fn mask_value(v: &Value) -> Value {
+    Value::String(match v {
+        Value::String(s) => format!("<gizli uzunluk={}>", s.chars().count()),
+        _ => "<gizli>".to_string(),
+    })
+}
+
+// Deftere yazılacak URL: sorgu/parça kırpılır, kullanıcı:parola maskelenir, web dışı gövde yazılmaz.
+fn mask_url(url: &str) -> String {
+    let clean = clean_url_input(url);
+    let clean = &clean[..clean.find(['?', '#']).unwrap_or(clean.len())];
+    let (prefix, rest) = match split_scheme(clean) {
+        Some((sch, rest))
+            if ["http", "https", "ws", "wss", "ftp"]
+                .iter()
+                .any(|p| sch.eq_ignore_ascii_case(p)) =>
+        {
+            let body = rest.trim_start_matches(['/', '\\']);
+            (&clean[..clean.len() - body.len()], body)
+        }
+        Some((sch, rest)) if !looks_like_port(rest) => {
+            return format!("{}:<gizli uzunluk={}>", sch, rest.chars().count());
+        }
+        _ => {
+            let body = clean.trim_start_matches(['/', '\\']);
+            (&clean[..clean.len() - body.len()], body)
+        }
+    };
+    let end = rest.find(['/', '\\']).unwrap_or(rest.len());
+    match rest[..end].rfind('@') {
+        Some(at) => format!("{}***{}", prefix, &rest[at..]),
+        None => clean.to_string(),
+    }
+}
+
+// Hassas alanları türü ne olursa olsun maskeler; URL'lerden sorgu, parça ve kimlik bilgisini atar.
 fn sanitize_args_for_log(op: &str, args: &Value) -> Value {
     let mut cloned = args.clone();
     let Some(obj) = cloned.as_object_mut() else {
-        return cloned;
+        // Nesne olmayan argümanda hangi alanın gizli olduğu bilinemez.
+        return if args.is_null() { cloned } else { mask_value(args) };
     };
-    let secret_key = match op {
-        "type" => Some("text"),
-        "eval" => Some("code"),
-        "upload_chunk" => Some("data"),
-        _ => None,
+    let secret_keys: &[&str] = match op {
+        "type" => &["text", "dialog_text"],
+        "eval" => &["code"],
+        "upload_chunk" => &["data"],
+        "dialogs" => &["text"],
+        _ => &["dialog_text"],
     };
-    // Yüklenen dosyanın içeriği deftere yazılmaz; yalnız adları kalır.
-    if op == "upload" {
-        if let Some(files) = obj.get("files").and_then(|v| v.as_array()) {
-            let names: Vec<Value> = files.iter().filter_map(|f| f.get("name").cloned()).collect();
+    // Yüklenen dosyanın içeriği deftere yazılmaz; yalnız adları kalır. Dizi değilse tümü atılır.
+    if let Some(files) = obj.remove("files") {
+        if let Some(files) = files.as_array() {
+            let names: Vec<Value> = files
+                .iter()
+                .filter_map(|f| f.get("name").filter(|n| n.is_string()).cloned())
+                .collect();
             obj.insert("files".to_string(), Value::Array(names));
         }
     }
-    if let Some(key) = secret_key {
-        if let Some(val_str) = obj.get(key).and_then(|v| v.as_str()) {
-            let masked = format!("<gizli uzunluk={}>", val_str.chars().count());
-            obj.insert(key.to_string(), Value::String(masked));
+    for key in secret_keys {
+        if let Some(v) = obj.get_mut(*key) {
+            if !v.is_null() {
+                *v = mask_value(v);
+            }
         }
-    } else if op == "navigate" {
-        if let Some(url_str) = obj.get("url").and_then(|v| v.as_str()) {
-            let end = url_str
-                .find(|c| c == '?' || c == '#')
-                .unwrap_or(url_str.len());
-            obj.insert("url".to_string(), Value::String(url_str[..end].to_string()));
+    }
+    if let Some(v) = obj.get_mut("url") {
+        if let Some(u) = v.as_str() {
+            *v = Value::String(mask_url(u));
+        } else if !v.is_null() {
+            *v = mask_value(v);
         }
     }
     cloned
@@ -379,9 +441,8 @@ fn sanitize_args_for_log(op: &str, args: &Value) -> Value {
 /// Firefox'un başlattığı native messaging ana makinesi: stdin/stdout'ta eklentiyle, browser.sock'ta istemcilerle konuşur. Eklenti kopunca (stdin EOF) döner.
 pub fn run_native_host() -> anyhow::Result<()> {
     let dir = runtime_dir();
-    let filter_cfg = config_file_path()
-        .map(|p| FilterConfig::from_path(&p))
-        .unwrap_or_default();
+    // Bozuk yasak listeyle köprü açılmaz.
+    let filter_cfg = FilterConfig::load()?;
     run_host_with_io(
         std::io::stdin().lock(),
         std::io::stdout(),
@@ -417,11 +478,12 @@ where
         let _ = fs::remove_file(&tmp_sock);
         return Err(e).context("browser.sock izinleri 0600 yapılamadı");
     }
+    // inode taşımadan önce okunur: sonra okunsa yarışan ikinci ana makinenin soketi kaydedilebilirdi.
+    let inode = fs::symlink_metadata(&tmp_sock).map(|m| m.ino()).ok();
     if let Err(e) = fs::rename(&tmp_sock, &sock_path) {
         let _ = fs::remove_file(&tmp_sock);
         return Err(e).context("browser.sock yerine taşınamadı");
     }
-    let inode = fs::symlink_metadata(&sock_path).map(|m| m.ino()).ok();
     let running = Arc::new(AtomicBool::new(true));
     let ready_cvar = Arc::new(Condvar::new());
     let _socket_guard = SocketGuard {
@@ -444,15 +506,25 @@ where
 
     let accept_state = Arc::clone(&state);
     let accept_running = Arc::clone(&running);
-    thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            if !accept_running.load(Ordering::SeqCst) {
-                break;
+    thread::Builder::new()
+        .spawn(move || {
+            for stream in listener.incoming() {
+                if !accept_running.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(stream) = stream else {
+                    // EMFILE gibi hatalarda accept hemen döner; beklemeden yinelemek çekirdeği kilitler.
+                    thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                let st = Arc::clone(&accept_state);
+                // İş parçacığı açılamazsa bağlantı düşer; panik kabul döngüsünü öldürürdü.
+                if let Err(e) = thread::Builder::new().spawn(move || handle_client(stream, st)) {
+                    eprintln!("pc-eye browser-host istemci iş parçacığı açılamadı: {}", e);
+                }
             }
-            let st = Arc::clone(&accept_state);
-            thread::spawn(move || handle_client(stream, st));
-        }
-    });
+        })
+        .context("soket kabul iş parçacığı açılamadı")?;
 
     loop {
         let frame = match read_frame(&mut reader) {
@@ -560,7 +632,9 @@ fn handle_client<W: Write + Send + 'static>(stream: UnixStream, state: Arc<HostS
     let timeout_ms = req
         .get("timeout_ms")
         .and_then(|v| v.as_u64())
-        .unwrap_or(12_000);
+        .unwrap_or(12_000)
+        // Sınırsız süre yanıtsız isteğin iş parçacığını sonsuza dek tutar.
+        .clamp(100, MAX_CLIENT_TIMEOUT_MS);
 
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel();
@@ -642,7 +716,13 @@ pub fn request(
     args: serde_json::Value,
     timeout: std::time::Duration,
 ) -> anyhow::Result<serde_json::Value> {
-    request_at(&socket_path(), op, args, timeout)
+    request_at(&socket_path(), op, args, timeout).map_err(|e| {
+        // Bozuk yapılandırmada ana makine hiç açılmaz; asıl nedeni göster.
+        match FilterConfig::load() {
+            Err(cfg) if !socket_path().exists() => cfg,
+            _ => e,
+        }
+    })
 }
 
 pub(crate) fn request_at(
@@ -694,80 +774,129 @@ pub(crate) fn request_at(
     Err(anyhow!("{}", err_msg))
 }
 
-/// URL içinden küçük harfli ana makine adını (`şema://kullanıcı@HOST:port/yol`) ayrıştırır.
-pub(crate) fn extract_url_host(url: &str) -> String {
-    let trimmed = url.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let after_scheme = if let Some((scheme, rest)) = trimmed.split_once("://") {
-        if scheme.is_empty()
-            || !scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        {
-            return String::new();
-        }
-        if scheme.eq_ignore_ascii_case("file") && rest.starts_with('/') {
-            return String::new();
-        }
-        rest
-    } else {
-        let lower = trimmed.to_ascii_lowercase();
-        if [
-            "about:",
-            "data:",
-            "file:",
-            "view-source:",
-            "mailto:",
-            "moz-extension:",
-            "javascript:",
-        ]
-        .iter()
-        .any(|p| lower.starts_with(p))
-        {
-            return String::new();
-        }
-        trimmed
-    };
+const FILE_URL_ERR: &str = "file:// sayfaları köprüyle açılamaz ve okunamaz; dosyayı http üzerinden sunun (ör. `python3 -m http.server` ile dizini sunup http://127.0.0.1:<port>/... açın)";
 
-    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
-    let host_port = authority
-        .rsplit_once('@')
-        .map(|(_, h)| h)
-        .unwrap_or(authority);
-    let host = if host_port.starts_with('[') {
-        if let Some(end) = host_port.find(']') {
-            &host_port[..=end]
-        } else {
-            host_port
-        }
-    } else {
-        host_port.split(':').next().unwrap_or(host_port)
-    };
-    host.trim().to_lowercase()
+// WHATWG gibi: sekme/satır sonu her yerden, baştaki ve sondaki denetim karakteri/boşluk atılır.
+fn clean_url_input(url: &str) -> String {
+    url.chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect::<String>()
+        .trim_matches(|c: char| c <= ' ')
+        .to_string()
 }
 
-fn check_navigate_allowed_with_cfg(url: &str, cfg: &FilterConfig) -> Result<()> {
-    let trimmed = url.trim();
-    if trimmed
-        .get(..5)
-        .map_or(false, |s| s.eq_ignore_ascii_case("file:"))
-    {
-        bail!("file:// sayfaları köprüyle açılamaz ve okunamaz; dosyayı http üzerinden sunun (ör. `python3 -m http.server` ile dizini sunup http://127.0.0.1:<port>/... açın)");
+fn split_scheme(url: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = url.split_once(':')?;
+    let valid = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    valid.then_some((scheme, rest))
+}
+
+// `localhost:8000/x` şema değil, ana makine:port'tur.
+fn looks_like_port(rest: &str) -> bool {
+    let port = &rest[..rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len())];
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |o: usize| b.get(o).and_then(|&c| (c as char).to_digit(16));
+        match (b[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
     }
-    let host = extract_url_host(url);
-    if !host.is_empty() && cfg.is_host_denied(&host) {
+    String::from_utf8(out).ok()
+}
+
+// IDNA eşlemesiyle ASCII harfe/noktaya dönüşen ya da yok sayılan karakterler yasak listeyi aşar.
+// IDNA uygulanmadığından bu aralıklar doğrudan reddedilir.
+fn is_disguised_char(c: char) -> bool {
+    matches!(u32::from(c),
+        0xAA | 0xAD | 0xB2 | 0xB3 | 0xB9 | 0xBA | 0x132 | 0x133 | 0x17F | 0x1C4..=0x1CC | 0x1F1..=0x1F3 | 0x2B0..=0x2B8 | 0x2E0..=0x2E4
+        | 0x34F | 0x180B..=0x180F | 0x1D2C..=0x1DBF | 0x2C7C | 0x2C7D | 0x200B..=0x200F | 0x2024..=0x2026
+        | 0x2060..=0x209F | 0x2100..=0x218F | 0x2460..=0x24FF | 0x3002 | 0x3250..=0x33FF
+        | 0xFB00..=0xFB06 | 0xFE00..=0xFE0F | 0xFE50..=0xFE6F | 0xFEFF | 0xFF01..=0xFF61
+        | 0x1D400..=0x1D7FF | 0x1F100..=0x1F1FF | 0xE0000..=0xE01EF)
+}
+
+// Ana makine[:port] metninden denetlenecek küçük harfli adı çıkarır.
+fn parse_host(authority: &str) -> Option<String> {
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let (host, port) = if host_port.starts_with('[') {
+        let end = host_port.find(']')?;
+        let (host, tail) = host_port.split_at(end + 1);
+        let port = if tail.is_empty() { "" } else { tail.strip_prefix(':')? };
+        let inner = &host[1..host.len() - 1];
+        if !inner.chars().all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.')) {
+            return None;
+        }
+        (host.to_ascii_lowercase(), port)
+    } else {
+        let (raw, port) = host_port.split_once(':').unwrap_or((host_port, ""));
+        let host = percent_decode(raw)?.to_lowercase();
+        if host.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || is_disguised_char(c) || "#/:<>?@[\\]^|%".contains(c)
+        }) {
+            return None;
+        }
+        (host.trim_end_matches('.').to_string(), port)
+    };
+    if host.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(host)
+}
+
+// Gezinme hedefini denetler ve eklentiye verilecek tek anlamlı biçimine getirir: denetlenen
+// metinle Firefox'un açtığı adres ayrışmasın. Dönüş: (adres, ana makine).
+fn normalize_nav_url(url: &str) -> Result<(String, String)> {
+    let clean = clean_url_input(url);
+    if clean.eq_ignore_ascii_case("about:blank") {
+        return Ok(("about:blank".to_string(), String::new()));
+    }
+    let (scheme, rest) = match split_scheme(&clean) {
+        Some((s, r)) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => {
+            (s.to_ascii_lowercase(), r)
+        }
+        Some((s, _)) if s.eq_ignore_ascii_case("file") => bail!("{}", FILE_URL_ERR),
+        Some((s, r)) if !looks_like_port(r) => {
+            bail!("yalnız http/https adresleri açılabilir, reddedilen şema: {}:", s)
+        }
+        _ => ("https".to_string(), clean.as_str()),
+    };
+    // Web şemalarında `\` eğik çizgidir (sorgu/parça hariç) ve baştaki eğik çizgi sayısı önemsizdir.
+    let cut = rest.find(['?', '#']).unwrap_or(rest.len());
+    let hier = rest[..cut].replace('\\', "/");
+    let hier = hier.trim_start_matches('/');
+    let authority = &hier[..hier.find('/').unwrap_or(hier.len())];
+    let Some(host) = parse_host(authority) else {
+        bail!("adresin ana makine adı çözümlenemedi: {}", mask_url(url));
+    };
+    Ok((format!("{}://{}{}", scheme, hier, &rest[cut..]), host))
+}
+
+fn check_navigate_allowed_with_cfg(url: &str, cfg: &FilterConfig) -> Result<String> {
+    let (target, host) = normalize_nav_url(url)?;
+    if cfg.is_host_denied(&host) {
         bail!("site yasak listesinde: {}", host);
     }
-    Ok(())
+    Ok(target)
 }
 
-fn check_navigate_allowed(url: &str) -> Result<()> {
-    let cfg = config_file_path()
-        .map(|p| FilterConfig::from_path(&p))
-        .unwrap_or_default();
-    check_navigate_allowed_with_cfg(url, &cfg)
+fn check_navigate_allowed(url: &str) -> Result<String> {
+    check_navigate_allowed_with_cfg(url, &FilterConfig::load()?)
 }
 
 /// CLI ve MCP'nin tek giriş noktası. Yerel op'lar: "install", "pack", "launch", "attach", "status", "stop"; diğer her op köprüye iletilir (zaman aşımı: wait→timeout_ms+3 sn, navigate/back/forward/reload→25 sn, diğer→12 sn).
@@ -824,11 +953,17 @@ pub fn command(op: &str, args: &serde_json::Value) -> anyhow::Result<serde_json:
             if other == "click" && args.get("real").and_then(|v| v.as_bool()) == Some(true) {
                 return cmd_real_click(args);
             }
-            if other == "navigate" {
-                if let Some(url) = args.get("url").and_then(|v| v.as_str()) {
-                    check_navigate_allowed(url)?;
+            let checked;
+            let args = match args.get("url").and_then(|v| v.as_str()) {
+                Some(url) if other == "navigate" => {
+                    let target = check_navigate_allowed(url)?;
+                    let mut a = args.clone();
+                    a["url"] = Value::String(target);
+                    checked = a;
+                    &checked
                 }
-            }
+                _ => args,
+            };
             let timeout = match other {
                 "wait" => {
                     let base_ms = args
@@ -1011,11 +1146,8 @@ fn load_upload_files(args: &Value) -> Result<Value> {
     let mut total = 0usize;
     for p in &paths {
         let path = Path::new(p);
-        let bytes = fs::read(path).with_context(|| format!("upload: dosya okunamadı: {}", p))?;
+        let bytes = read_upload_file(path, MAX_UPLOAD_BYTES - total)?;
         total += bytes.len();
-        if total > MAX_UPLOAD_BYTES {
-            bail!("upload: toplam boyut {} MB sınırını aşıyor", MAX_UPLOAD_BYTES / (1024 * 1024));
-        }
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dosya".to_string());
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let mime = match ext.as_str() {
@@ -1052,6 +1184,34 @@ fn load_upload_files(args: &Value) -> Result<Value> {
         obj.insert("files".to_string(), Value::Array(files));
     }
     Ok(out)
+}
+
+// FIFO ya da /dev/zero süreci asmasın, dev dosya belleği tüketmesin: önce tür ve boyut, sonra sınırlı okuma.
+fn read_upload_file(path: &Path, budget: usize) -> Result<Vec<u8>> {
+    let fail = || format!("upload: dosya okunamadı: {}", path.display());
+    let too_big = || {
+        anyhow!("upload: toplam boyut {} MB sınırını aşıyor", MAX_UPLOAD_BYTES / (1024 * 1024))
+    };
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .with_context(fail)?;
+    let meta = file.metadata().with_context(fail)?;
+    if !meta.is_file() {
+        bail!("upload: düzenli dosya değil: {}", path.display());
+    }
+    if meta.len() > budget as u64 {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    file.take(budget as u64 + 1)
+        .read_to_end(&mut bytes)
+        .with_context(fail)?;
+    if bytes.len() > budget {
+        return Err(too_big());
+    }
+    Ok(bytes)
 }
 
 fn resolve_name_arg(op: &str, args: &Value) -> Result<Value> {
@@ -1312,32 +1472,66 @@ impl Drop for ChildGuard {
     }
 }
 
+// `user.js` hata ayıklama kapılarını açar: kullanıcının kendi profiline yazılmasın diye yalnız
+// çalışma dizinindeki ajan profilleri (`firefox-profile`, `profiles/...`) kabul edilir.
+fn resolve_profile_dir(rdir: &Path, arg: Option<&Value>) -> Result<PathBuf> {
+    let own = rdir.join("firefox-profile");
+    let others = rdir.join("profiles");
+    let dir = match arg {
+        None | Some(Value::Null) => own.clone(),
+        Some(Value::String(s)) if s.trim().is_empty() => own.clone(),
+        // Göreli ad ajan profil alanına göre çözülür.
+        Some(Value::String(s)) => others.join(s),
+        Some(_) => bail!("`profile` dize olmalı"),
+    };
+    let refuse = || {
+        anyhow!(
+            "`profile` yalnız ajan profil alanında olabilir: {} ya da {}/<ad>",
+            own.display(),
+            others.display()
+        )
+    };
+    let inside = dir.starts_with(&own) || (dir.starts_with(&others) && dir != others);
+    if !inside || dir.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err(refuse());
+    }
+    // Sembolik bağ alanın dışına çıkarabilir: çalışma dizininin altındaki hiçbir adım bağ olamaz.
+    let below = dir.strip_prefix(rdir).map_err(|_| refuse())?.join("user.js");
+    let mut cur = rdir.to_path_buf();
+    for part in below.components() {
+        cur.push(part);
+        if fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(refuse());
+        }
+    }
+    Ok(dir)
+}
+
 fn cmd_launch(args: &Value) -> Result<Value> {
-    let launch_url = args
+    let mut launch_url = args
         .get("url")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    if let Some(ref url) = launch_url {
+    if let Some(ref mut url) = launch_url {
         // '-' ile başlayan değerlerin firefox bayrağı olarak yorumlanmasını önler.
         if url.starts_with('-') {
             bail!("geçersiz URL ('-' ile başlayamaz): {}", url);
         }
-        check_navigate_allowed(url)?;
+        // Denetlenen biçim açılır, ham girdi değil.
+        *url = check_navigate_allowed(url)?;
     }
+    // Bozuk yasak listede ana makine açılmaz; Firefox'u başlatıp zaman aşımı beklemek yerine hemen söyle.
+    FilterConfig::load()?;
+
+    let rdir = runtime_dir();
+    let profile_dir = resolve_profile_dir(&rdir, args.get("profile"))?;
 
     cmd_install()?;
 
-    let rdir = runtime_dir();
     let prev_info = read_host_info_stamp(&rdir);
 
-    let profile_dir = args
-        .get("profile")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| rdir.join("firefox-profile"));
     fs::create_dir_all(&profile_dir).context("Firefox profil dizini oluşturulamadı")?;
 
     let port = match args.get("port").and_then(|v| v.as_u64()) {
@@ -1491,16 +1685,14 @@ fn cmd_attach(args: &Value) -> Result<Value> {
         .ok_or_else(|| anyhow!("attach için geçerli bir 'port' argümanı gerekli"))?
         as u16;
 
-    let addon_dir = match args.get("addon").and_then(|v| v.as_str()) {
-        Some(s) if !s.trim().is_empty() => PathBuf::from(s),
-        _ => {
-            let dir = extension_install_dir()?;
-            if !dir.join("manifest.json").is_file() {
-                cmd_install()?;
-            }
-            dir
-        }
-    };
+    // Ajan başka bir klasörü eklenti diye kurdurup Firefox'ta kod çalıştıramasın.
+    if args.get("addon").map_or(false, |v| !v.is_null()) {
+        bail!("`addon` kabul edilmez: yalnız pc-eye köprü eklentisi kurulur");
+    }
+    let addon_dir = extension_install_dir()?;
+    if !addon_dir.join("manifest.json").is_file() {
+        cmd_install()?;
+    }
     let addon_abs = addon_dir
         .canonicalize()
         .with_context(|| format!("eklenti dizini bulunamadı: {}", addon_dir.display()))?;
@@ -1760,6 +1952,13 @@ pub(crate) fn screen_point(win_xy: (i64, i64), rect: &Value) -> Option<(i64, i64
     Some((x, y))
 }
 
+fn point_in_window((x, y): (i64, i64), win: &crate::protocol::types::WindowInfo) -> bool {
+    x >= win.x
+        && y >= win.y
+        && x < win.x.saturating_add(win.width)
+        && y < win.y.saturating_add(win.height)
+}
+
 fn parse_ppid_from_stat(stat: &str) -> Option<u32> {
     // comm alanında boşluk/parantez olabileceği için son ')' sonrası alanlar okunur.
     let (_, after_comm) = stat.rsplit_once(')')?;
@@ -1839,6 +2038,11 @@ fn cmd_real_click(args: &Value) -> Result<Value> {
     let win = find_agent_firefox_window()?;
     let (x, y) = screen_point((win.x, win.y), &rect)
         .ok_or_else(|| anyhow!("rect yanıtında geçerli koordinat yok: {}", rect))?;
+
+    // Ekran dışı ya da sayfanın kurguladığı koordinat başka uygulamaya tıklamasın.
+    if !point_in_window((x, y), &win) {
+        bail!("gerçek tıklama reddedildi: ({}, {}) noktası Firefox penceresinin dışında", x, y);
+    }
 
     let receipt = crate::director::input::click_at(Some(x), Some(y), "left", 1, false)?;
     let receipt_val = serde_json::to_value(&receipt).context("ActionReceipt JSON kodlanamadı")?;
@@ -1965,7 +2169,8 @@ mod tests {
 
     #[test]
     fn deny_allow_configuration() {
-        let missing = FilterConfig::from_path(Path::new("/tmp/pc-eye-nonexistent-cfg-99999.json"));
+        let missing = FilterConfig::from_path(Path::new("/tmp/pc-eye-nonexistent-cfg-99999.json"))
+            .expect("olmayan dosya varsayılan demektir");
         assert!(missing.deny.is_empty());
         assert!(missing.allow.is_empty());
         assert!(missing.is_host_denied("sub.paypal.com"));
@@ -1974,7 +2179,8 @@ mod tests {
 
         let cfg = FilterConfig::from_json_str(
             r#"{"deny": [" Example-Corp.local ", ""], "allow": ["sandbox.paypal.com"]}"#,
-        );
+        )
+        .unwrap();
         assert_eq!(cfg.deny, vec!["example-corp.local"]);
         assert_eq!(cfg.allow, vec!["sandbox.paypal.com"]);
         assert!(!cfg.is_host_denied("sandbox.paypal.com"));
@@ -2023,7 +2229,7 @@ mod tests {
         let (host_in_read, mut ext_out_write) = UnixStream::pair().expect("boru 1 açılmalı");
         let (mut ext_in_read, host_out_write) = UnixStream::pair().expect("boru 2 açılmalı");
 
-        let filter_cfg = FilterConfig::from_json_str(r#"{"deny":["yasak.yerel"],"allow":[]}"#);
+        let filter_cfg = FilterConfig::from_json_str(r#"{"deny":["yasak.yerel"],"allow":[]}"#).unwrap();
         let host_dir = temp_dir.clone();
         let host_handle = thread::spawn(move || {
             run_host_with_io(host_in_read, host_out_write, &host_dir, &filter_cfg)
@@ -2143,21 +2349,134 @@ mod tests {
 
     #[test]
     fn url_host_extraction_and_navigate_filter() {
-        assert_eq!(
-            extract_url_host("https://user:pass@Sub.PayPal.COM:8443/login?a=1#frag"),
-            "sub.paypal.com"
-        );
-        assert_eq!(extract_url_host("turkiye.gov.tr/giris"), "turkiye.gov.tr");
-        assert_eq!(extract_url_host("http://[::1]:8080/test"), "[::1]");
-        assert_eq!(extract_url_host("about:blank"), "");
-        assert_eq!(extract_url_host("file:///etc/passwd"), "");
+        let host = |u: &str| normalize_nav_url(u).unwrap().1;
+        assert_eq!(host("https://user:pass@Sub.PayPal.COM:8443/login?a=1#frag"), "sub.paypal.com");
+        assert_eq!(host("turkiye.gov.tr/giris"), "turkiye.gov.tr");
+        assert_eq!(host("http://[::1]:8080/test"), "[::1]");
+        assert_eq!(host("about:blank"), "");
 
-        let cfg = FilterConfig::from_json_str(r#"{"deny":["ozel.yasak"],"allow":["sandbox.paypal.com"]}"#);
+        let cfg = FilterConfig::from_json_str(r#"{"deny":["ozel.yasak"],"allow":["sandbox.paypal.com"]}"#)
+            .unwrap();
         let err = check_navigate_allowed_with_cfg("https://www.paypal.com/signin", &cfg)
             .expect_err("yasaklı host reddedilmeli");
         assert_eq!(err.to_string(), "site yasak listesinde: www.paypal.com");
         assert!(check_navigate_allowed_with_cfg("https://sandbox.paypal.com/test", &cfg).is_ok());
         assert!(check_navigate_allowed_with_cfg("https://ozel.yasak:9000/a", &cfg).is_err());
+    }
+
+    #[test]
+    fn url_bypass_strings_are_refused() {
+        let cfg = FilterConfig::default();
+        for bad in [
+            "https://accounts.google.com\\@evil.com/",
+            "https:accounts.google.com",
+            "https:/accounts.google.com",
+            "https:///accounts.google.com",
+            "https:\\\\accounts.google.com",
+            "HtTpS://ACCOUNTS.GOOGLE.COM./x",
+            "ht\ttps://accounts.google.com/",
+            "https://acc\to\nunts.goo\rgle.com/",
+            "\u{1}https://accounts.google.com/ \u{0}",
+            "https://accounts%2Egoogle%2ecom/",
+            "https://%61ccounts.google.com/",
+            "https://evil.com@accounts.google.com/",
+            "accounts.google.com/path",
+            "//accounts.google.com",
+            "accounts.google.com:443",
+            "https://accounts\u{3002}google.com/",
+            "https://accounts\u{FF0E}google.com/",
+            "https://\u{FF50}aypal.com/",
+            "https://pay\u{AD}pal.com/",
+            "https://pay%E2%80%8Bpal.com/",
+            "view-source:https://accounts.google.com/",
+            "view-source:file:///etc/passwd",
+            "fi\tle:///etc/passwd",
+            "\u{1}file:///etc/passwd",
+            "data:text/html,<script>1</script>",
+            "javascript:alert(1)",
+            "blob:https://accounts.google.com/x",
+            "moz-extension://abc/x.html",
+            "about:config",
+            "ftp://example.com/",
+            "mailto:a@b.c",
+            "https://",
+            "https://a b.com/",
+            "https://[::1]x/",
+            "https://host:abc/",
+            "https://%ff.com/",
+            "https://a\u{1D9C}counts.google.com/",
+            "",
+        ] {
+            assert!(check_navigate_allowed_with_cfg(bad, &cfg).is_err(), "geçmemeliydi: {:?}", bad);
+        }
+        for (input, out) in [
+            ("example.com/path", "https://example.com/path"),
+            ("localhost:8000/x?a=b\\c", "https://localhost:8000/x?a=b\\c"),
+            ("127.0.0.1:8000", "https://127.0.0.1:8000"),
+            (" http:\\\\example.com\\a ", "http://example.com/a"),
+            ("HTTPS:example.com", "https://example.com"),
+            ("about:blank", "about:blank"),
+            ("https://örnek.com.tr/ş", "https://örnek.com.tr/ş"),
+        ] {
+            assert_eq!(check_navigate_allowed_with_cfg(input, &cfg).unwrap(), out);
+        }
+    }
+
+    #[test]
+    fn allow_list_matches_whole_host_or_suffix_only() {
+        let cfg = FilterConfig::from_json_str(r#"{"allow":["bank.internal","sandbox.paypal.com"]}"#).unwrap();
+        assert!(!cfg.is_host_denied("bank.internal"));
+        assert!(!cfg.is_host_denied("a.sandbox.paypal.com."));
+        assert!(cfg.is_host_denied("bank.internal.paypal.com"));
+        assert!(cfg.is_host_denied("evilsandbox.paypal.com"));
+        let own = FilterConfig::from_json_str(r#"{"deny":["ozel.yasak"],"allow":["ozel.yasak"]}"#).unwrap();
+        assert!(!own.is_host_denied("ozel.yasak"));
+        assert!(own.is_host_denied("ozel.yasak.evil.com"));
+    }
+
+    #[test]
+    fn broken_config_is_an_error() {
+        assert!(FilterConfig::from_json_str(r#"{"deny":["a",]}"#).is_err());
+        assert!(FilterConfig::from_json_str(r#"{"deny":"a"}"#).is_err());
+        // Okunamayan yol (dizin) da varsayılana düşmez.
+        assert!(FilterConfig::from_path(&std::env::temp_dir()).is_err());
+    }
+
+    #[test]
+    fn log_masks_userinfo_and_any_secret_type() {
+        let nav = sanitize_args_for_log("navigate", &json!({ "url": "https://ali:parola@ornek.com/g?a=1" }));
+        assert_eq!(nav["url"], "https://***@ornek.com/g");
+        assert_eq!(mask_url("ali@ornek.com/x"), "***@ornek.com/x");
+        assert_eq!(mask_url("data:text/html,abc"), "data:<gizli uzunluk=13>");
+        for v in [json!(123456), json!(["a"]), json!({"a": "b"})] {
+            assert_eq!(sanitize_args_for_log("type", &json!({ "text": v }))["text"], "<gizli>");
+        }
+        let up = sanitize_args_for_log("upload", &json!({ "files": { "b64": "AAAA" } }));
+        assert!(up.get("files").is_none());
+    }
+
+    #[test]
+    fn profile_and_upload_and_window_limits() {
+        let rdir = std::env::temp_dir().join(format!("pc-eye-prof-{}-{}", std::process::id(), now_unix_ms()));
+        fs::create_dir_all(rdir.join("profiles")).unwrap();
+        let prof = |v: Value| resolve_profile_dir(&rdir, Some(&v));
+        assert_eq!(resolve_profile_dir(&rdir, None).unwrap(), rdir.join("firefox-profile"));
+        assert_eq!(prof(json!("is")).unwrap(), rdir.join("profiles/is"));
+        assert!(prof(json!(rdir.join("firefox-profile"))).is_ok());
+        assert!(prof(json!("/home/x/.mozilla/firefox/abc.default")).is_err());
+        assert!(prof(json!("../../x")).is_err());
+        assert!(prof(json!(rdir.join("profiles/../.."))).is_err());
+        std::os::unix::fs::symlink(std::env::temp_dir(), rdir.join("profiles/bag")).unwrap();
+        assert!(prof(json!("bag")).is_err());
+        assert!(prof(json!("bag/alt")).is_err());
+
+        let file = rdir.join("f");
+        fs::write(&file, b"1234").unwrap();
+        assert_eq!(read_upload_file(&file, 4).unwrap(), b"1234");
+        assert!(read_upload_file(&file, 3).is_err());
+        assert!(read_upload_file(Path::new("/dev/zero"), 8).is_err());
+        assert!(read_upload_file(&rdir, 8).is_err());
+        let _ = fs::remove_dir_all(&rdir);
     }
 
     #[test]
@@ -2270,6 +2589,11 @@ mod tests {
             Some("0xlarge")
         );
         assert!(pick_window_for_chain(&[999], &unfocused_windows).is_none());
+
+        let win = &unfocused_windows[0];
+        assert!(point_in_window((10, 20), win));
+        assert!(!point_in_window((9, 20), win));
+        assert!(!point_in_window((810, 20), win));
     }
 
     #[test]

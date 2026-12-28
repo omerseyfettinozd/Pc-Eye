@@ -49,12 +49,13 @@
 
   const errText = (e) => (e && typeof e === "object" && e.message ? String(e.message) : String(e));
   const numOr = (v, def) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? def : Number(v));
-  const norm = (s) => (s ? String(s).replace(/\s+/g, " ").trim() : "");
+  // Denetim karakterleri de (ör. U+0085) satır kırabildiği için boşluğa çevrilir.
+  const norm = (s) => (s ? String(s).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim() : "");
   const clip = (s, max = 80) => {
     const t = norm(s);
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   };
-  const qStr = (s, max = 80) => '"' + clip(s, max).replace(/"/g, '\\"') + '"';
+  const qStr = (s, max = 80) => '"' + clip(s, max).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 
   function isConnectedDeep(el) {
     if (!el || !el.isConnected) return false;
@@ -151,8 +152,15 @@
   }
 
   // ---- Güvenlik ve metin çıkarımı ----
+  // Gizli bir kabın torunları da gizlidir: metin düğümü alt elemanda dursa da aynı değerdir.
   function isSecretField(el) {
-    if (!el || el.nodeType !== 1) return false;
+    for (let n = el; n; n = n.assignedSlot || n.parentNode || n.host) {
+      if (n.nodeType === 1 && isOwnSecret(n)) return true;
+    }
+    return false;
+  }
+
+  function isOwnSecret(el) {
     if (el.tagName === "INPUT" && (el.type || "").toLowerCase() === "password") return true;
     const ac = (el.getAttribute("autocomplete") || "").toLowerCase().trim();
     if (ac && ac.split(/\s+/).some((t) =>
@@ -160,8 +168,8 @@
     )) {
       return true;
     }
-    // CSS ile maskelenen alanlar da gizli sayılır; maliyet için yalnız INPUT/TEXTAREA'da denenir.
-    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+    // CSS ile maskelenen alanlar da gizli sayılır; maliyet için yalnız yazılabilir elemanlarda denenir.
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) {
       try {
         const cs = (el.ownerDocument.defaultView || window).getComputedStyle(el);
         const ts = (cs.getPropertyValue("-webkit-text-security") || cs.webkitTextSecurity || "").trim();
@@ -172,52 +180,95 @@
     return false;
   }
 
+  const MAYBE_SECRET = "textarea, [autocomplete], [contenteditable], [contenteditable] *";
+
+  function hasSecretInside(el) {
+    if (!el.querySelectorAll) return false;
+    for (const s of el.querySelectorAll(MAYBE_SECRET)) {
+      if (isSecretField(s)) return true;
+    }
+    return false;
+  }
+
+  // Gizli alt ağaçları atlayarak metin toplar. innerText'ten gizli dizeyi silmek biçim farkında
+  // sızdırır, kısa değerde de ilgisiz harfleri yok ederdi.
+  function textWithoutSecrets(node, rendered) {
+    if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, " ");
+    if (node.nodeType !== 1 || isOwnSecret(node) || node.tagName === "INPUT" || SKIP_TAGS.has(node.tagName)) return "";
+    let block = false;
+    if (rendered) {
+      const cs = (node.ownerDocument.defaultView || window).getComputedStyle(node);
+      if (cs.display === "none" || cs.visibility === "hidden") return "";
+      block = !cs.display.startsWith("inline") && cs.display !== "contents";
+    }
+    let out = "";
+    for (const c of node.childNodes) out += textWithoutSecrets(c, rendered);
+    return block || node.tagName === "BR" ? "\n" + out + "\n" : out;
+  }
+
   function safeInnerText(el) {
     if (!el || isSecretField(el)) return "";
     if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return el.value || "";
-    const secrets = [];
-    if (el.querySelectorAll) {
-      for (const s of el.querySelectorAll("textarea[autocomplete], [contenteditable][autocomplete]")) {
-        if (isSecretField(s) && s.innerText) secrets.push(s.innerText);
-      }
-    }
-    let txt = el.innerText || "";
-    for (const s of secrets) txt = txt.split(s).join("");
-    return txt;
+    if (hasSecretInside(el)) return textWithoutSecrets(el, true).replace(/\n{2,}/g, "\n").trim();
+    return el.innerText || "";
+  }
+
+  // Ad türetme için: görünür metin boşsa textContent'e düşer, gizli alt ağaçlar yine atlanır.
+  function safeNameText(el) {
+    if (isSecretField(el)) return "";
+    return safeInnerText(el) || (hasSecretInside(el) ? textWithoutSecrets(el, false) : el.textContent);
   }
 
   // Bağlantı sorgu dizelerindeki belirteç, anahtar ve yüksek entropili gizli değerleri maskeler.
   function redactUrl(u) {
     try {
       if (!u || typeof u !== "string") return u;
-      const q = u.indexOf("?");
-      if (q < 0) return u;
-      const hash = u.indexOf("#", q);
-      const query = hash < 0 ? u.slice(q + 1) : u.slice(q + 1, hash);
-      const masked = query.split("&").map((part) => {
-        const eq = part.indexOf("=");
-        if (eq < 0) return part;
-        const name = part.slice(0, eq);
-        const val = part.slice(eq + 1);
-        const low = name.toLowerCase();
-        const hitName = /(token|secret|passw|apikey|api_key|auth|session|sessid|signature|jwt|otp)/.test(low) ||
-          low === "code" || low === "key" || low === "sig" || low.endsWith("_key");
-        const hitVal = val.length >= 24 && /^[A-Za-z0-9_\-.%]+$/.test(val) &&
-          /[A-Za-z]/.test(val) && /\d/.test(val);
-        return hitName || hitVal ? name + "=REDACTED" : part;
-      }).join("&");
-      return u.slice(0, q + 1) + masked + (hash < 0 ? "" : u.slice(hash));
+      // Tarayıcı bunları yok sayar; baştaki boşluk kimlik bilgisi maskesini atlatıyordu.
+      u = u.replace(/[\t\n\r]+/g, "").trim();
+      const h = u.indexOf("#");
+      let base = h < 0 ? u : u.slice(0, h);
+      let frag = h < 0 ? "" : u.slice(h + 1);
+      base = base.replace(/^([a-z][a-z0-9+.-]*:\/\/|\/\/)[^\/?]*@/i, "$1***@");
+      const q = base.indexOf("?");
+      if (q >= 0) base = base.slice(0, q + 1) + redactParams(base.slice(q + 1));
+      if (h < 0) return base;
+      // OAuth ve SPA belirteçleri parçada da taşınır (`#access_token=..`, `#/yol?token=..`).
+      const fq = frag.indexOf("?");
+      if (fq >= 0) frag = redactParams(frag.slice(0, fq)) + "?" + redactParams(frag.slice(fq + 1));
+      else if (frag.length >= 32 && /^[A-Za-z0-9_.%-]+$/.test(frag) && /[a-z]/.test(frag) &&
+               /[A-Z]/.test(frag) && /\d/.test(frag)) frag = "REDACTED";
+      else frag = redactParams(frag);
+      return base + "#" + frag;
     } catch (_) {
-      return u;
+      // Ayrıştırılamayan adres ham verilmez.
+      return "REDACTED";
     }
   }
 
+  function redactParams(query) {
+    return query.split("&").map((part) => {
+      const eq = part.indexOf("=");
+      if (eq < 0) return part;
+      const name = part.slice(0, eq);
+      const val = part.slice(eq + 1);
+      const low = name.toLowerCase();
+      const hitName = /(token|secret|passw|apikey|api_key|auth|session|sessid|signature|jwt|otp)/.test(low) ||
+        low === "code" || low === "key" || low === "sig" || low.endsWith("_key");
+      const hitVal = val.length >= 24 && /^[A-Za-z0-9_\-.%]+$/.test(val) &&
+        /[A-Za-z]/.test(val) && /\d/.test(val);
+      return hitName || hitVal ? name + "=REDACTED" : part;
+    }).join("&");
+  }
+
   function labelNodeText(label) {
+    // TreeWalker süzgeci kök düğüme uygulanmaz; kök ayrıca denetlenir.
+    if (!label || isSecretField(label)) return "";
     let out = "";
     const w = label.ownerDocument.createTreeWalker(label, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode(n) {
         if (n.nodeType === 1) {
           const t = n.tagName;
+          if (isOwnSecret(n)) return NodeFilter.FILTER_REJECT;
           if (t === "INPUT" || t === "SELECT" || t === "TEXTAREA" || t === "SCRIPT" || t === "STYLE") {
             return NodeFilter.FILTER_REJECT;
           }
@@ -260,18 +311,22 @@
     const alt = norm(el.getAttribute("alt"));
     if (alt) return clip(alt);
 
+    // Gizli elemanın içeriği (değer, metin, alt resim) ada dönüşemez; yalnız öznitelik adları kalır.
+    const secret = isSecretField(el);
     let textName = "";
-    if (el.tagName === "INPUT") {
+    if (secret) {
+      textName = "";
+    } else if (el.tagName === "INPUT") {
       const tp = (el.type || "").toLowerCase();
       if (tp === "button" || tp === "submit" || tp === "reset") textName = clip(el.value || tp);
     } else if (el.tagName !== "SELECT" && el.tagName !== "TEXTAREA" && !el.isContentEditable) {
-      const txt = norm(el.innerText || el.textContent);
+      const txt = norm(safeNameText(el));
       if (txt) textName = clip(txt);
     }
     if (textName) return textName;
     if (INTERACTIVE_ROLES.has(role)) return fallbackAccName(el, doc);
-    const img = el.querySelector && el.querySelector("img[alt]");
-    return img ? clip(img.getAttribute("alt")) : "";
+    const img = !secret && el.querySelector && el.querySelector("img[alt]");
+    return img && !isSecretField(img) ? clip(img.getAttribute("alt")) : "";
   }
 
   // Adı boş kalan etkileşimli elemanlar için son çare ad türetme.
@@ -284,13 +339,15 @@
       }).filter(Boolean);
       if (parts.length) return clip(parts.join(" "), 60);
     }
-    const svgTitle = el.querySelector && el.querySelector("svg title");
-    if (svgTitle) {
+    const secret = isSecretField(el);
+    const svgTitle = !secret && el.querySelector && el.querySelector("svg title");
+    if (svgTitle && !isSecretField(svgTitle)) {
       const t = norm(svgTitle.textContent);
       if (t) return clip(t, 60);
     }
-    if (el.querySelectorAll) {
+    if (!secret && el.querySelectorAll) {
       for (const img of el.querySelectorAll("img[alt]")) {
+        if (isSecretField(img)) continue;
         const a = norm(img.getAttribute("alt"));
         if (a) return clip(a, 60);
       }
@@ -310,7 +367,8 @@
   // ---- Rol belirleme ve satır biçimi ----
   function resolveRole(el) {
     const explicit = (el.getAttribute("role") || "").toLowerCase().trim().split(/\s+/)[0];
-    if (explicit) return explicit;
+    // Rol adı satıra tırnaksız yazılır: yalnız rol biçimindeki değer kabul edilir.
+    if (/^[a-z][a-z-]{0,29}$/.test(explicit)) return explicit;
     const tag = el.tagName;
     if ((tag === "A" || tag === "AREA") && el.hasAttribute("href")) return "link";
     if (tag === "BUTTON" || tag === "SUMMARY") return "button";
@@ -427,12 +485,13 @@
         if (allOpts.length > 12) opts.push("+" + (allOpts.length - 12));
         if (opts.length) extra += " {" + opts.join("|") + "}";
       } else if (role === "textbox" || role === "searchbox" || role === "spinbutton" || role === "slider") {
-        val = el.isContentEditable ? clip(el.innerText, 80) : clip(el.value, 80);
+        val = el.isContentEditable ? clip(safeInnerText(el), 80) : clip(el.value, 80);
       }
     }
     let href = "";
     if (role === "link") {
-      href = clip(redactUrl(el.getAttribute("href") || ""), 80);
+      // Boşluklar kodlanır: adres içinden sahte durum bayrağı yazılamasın.
+      href = clip(redactUrl(el.getAttribute("href") || ""), 80).replace(/ (?!$)/g, "%20");
       if (href) extra += " -> " + href;
     }
     const flags = statusFlags(el, role, tr);
@@ -537,7 +596,8 @@
       const tr = topViewportRect(node);
       const hasBox = tr.width > 0 && tr.height > 0;
       const role = resolveRole(node);
-      let nextSkipText = skipText;
+      // Gizli alt ağacın düz metni dökülmez, sorguyla da aranamaz.
+      let nextSkipText = skipText || isSecretField(node);
 
       if (selfVisible && hasBox && role) {
         if (INTERACTIVE_ROLES.has(role)) {
@@ -545,9 +605,11 @@
           nextSkipText = true;
         } else if (role === "heading") {
           const m = /^H([1-6])$/.exec(node.tagName);
-          const lvl = node.getAttribute("aria-level") || (m ? m[1] : "2");
+          // Sayfanın verdiği değer satıra yazılmaz; yalnız 1-9 tam sayı kabul edilir.
+          const raw = node.getAttribute("aria-level") || "";
+          const lvl = Number(/^[1-9]$/.test(raw) ? raw : (m ? m[1] : 2));
           const t = accName(node, role);
-          if (t && !pushLine({ line: `heading(${lvl}) ${qStr(t, 120)}`, search: `heading ${t}`.toLowerCase(), headingLevel: Number(lvl) || 2 }, tr)) return;
+          if (t && !pushLine({ line: `heading(${lvl}) ${qStr(t, 120)}`, search: `heading ${t}`.toLowerCase(), headingLevel: lvl }, tr)) return;
           nextSkipText = true;
         } else if (role === "row") {
           const rt = query ? labeledRowText(node) : rowText(node);
@@ -817,8 +879,7 @@
 
   // ref verilmezse odaktaki alana yazılır (ör. arama kutusuna tıkladıktan sonra `type`).
   function focusedEditable() {
-    let el = document.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    const el = deepActiveElement();
     const ok = el && (el.isContentEditable || el.tagName === "TEXTAREA" ||
       (el.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|file|image|hidden)$/i.test(el.type)));
     if (!ok) throw new Error("ref verilmedi ve odakta yazılabilir alan yok (ref ya da name verin)");
@@ -831,8 +892,10 @@
     const text = args.text === undefined || args.text === null ? "" : String(args.text);
     const clear = args.clear !== false;
     const v0 = version;
-    const valOf = () => (el.isContentEditable ? (el.innerText || "") : (el.value || ""));
+    const valOf = () => (el.isContentEditable ? safeInnerText(el) : (el.value || ""));
     const before = valOf();
+    // Eylem alanı DOM'dan koparabilir: gizlilik önceden de sorulur.
+    const wasSecret = isSecretField(el);
     el.scrollIntoView({ block: "center", inline: "nearest" });
     el.focus({ preventScroll: true });
 
@@ -877,7 +940,7 @@
     const res = await finishAction(v0);
     const after = valOf();
     if (after !== before) res.changed = true;
-    if (!isSecretField(el)) res.value = after;
+    if (!wasSecret && !isSecretField(el)) res.value = after;
     return res;
   }
 
@@ -1040,7 +1103,7 @@
       if (SKIP_TAGS.has(n.tagName)) continue;
       const al = norm(n.getAttribute("aria-label") || "").toLowerCase();
       let own = "";
-      for (const c of n.childNodes) if (c.nodeType === 3) own += c.nodeValue;
+      if (!isSecretField(n)) for (const c of n.childNodes) if (c.nodeType === 3) own += c.nodeValue;
       own = norm(own).toLowerCase();
       if (al === want || own === want) return n;
       if (!best && (al.includes(want) || own.includes(want))) best = n;
@@ -1434,7 +1497,7 @@
 
   // ---- İleti yönlendirici ----
   async function dispatch(op, args) {
-    if (op === "click" || op === "type" || op === "select" || op === "check" || op === "key") {
+    if (["click", "type", "select", "check", "key", "hover", "focus", "drag", "upload"].includes(op)) {
       busyBeforeAction = pageBusy();
     }
     switch (op) {

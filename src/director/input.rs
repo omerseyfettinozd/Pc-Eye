@@ -1,6 +1,6 @@
-use crate::director::guard::{enforce_action_guard, enforce_point_guard};
+use crate::director::guard::{enforce_action_guard, enforce_point_guard, guard_target};
 use crate::eyes::compositor::{
-    active_window_is_xwayland, capture_desktop_state, hypr_dispatch_cmd, normalize_window_address, HyprDispatch,
+    active_window_is_xwayland, capture_desktop_state, hypr_dispatch_cmd, HyprDispatch,
 };
 use crate::director::x11_input::X11Keyboard;
 use crate::eyes::ui_atspi::inspect_window_ui;
@@ -403,6 +403,9 @@ pub fn click_at(
     clicks: u32,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    if x.is_some() != y.is_some() {
+        return Err(anyhow!("x ve y birlikte verilmeli"));
+    }
     enforce_action_guard(None, allow_protected)?;
     if let (Some(cx), Some(cy)) = (x, y) {
         // Odak korumasız olsa da tıklama noktası bir korumalı pencerenin üzerinde olabilir.
@@ -410,6 +413,8 @@ pub fn click_at(
         // Yeni açılmış (özellikle XWayland) pencerede ilk tık odak tıkı olarak yutulur:
         // önce hedef pencereyi odakla, odak oturana kadar bekle, sonra imleci gerçek konuma götür.
         focus_window_at(cx, cy);
+        // Odaklama pencereleri öne getirip noktanın altındakini değiştirebilir: son hal de denetlenir.
+        enforce_point_guard(cx, cy, allow_protected)?;
         if crate::wm_backend::active() {
             // pc-eye-wm hareketi (enter + motion) doğrudan hedef yüzeye verir: ön hareket ve
             // istemcinin olayı işlemesi için uyku gerekmez.
@@ -476,14 +481,16 @@ pub fn drag_mouse(
     thread::sleep(Duration::from_millis(25));
 
     let steps = 12i64;
-    for s in 1..=steps {
+    let moved = (1..=steps).try_for_each(|s| -> Result<()> {
         let ix = x1 + (x2 - x1) * s / steps;
         let iy = y1 + (y2 - y1) * s / steps;
         hypr_dispatch_cmd(&HyprDispatch::CursorMove { x: ix, y: iy })?;
         thread::sleep(Duration::from_millis(12));
-    }
-
+        Ok(())
+    });
+    // Sürükleme yarıda kalsa da düğme bırakılır; yoksa fare basılı kalırdı.
     wl.pointer_button(btn_code, 0)?;
+    moved?;
     Ok(ActionReceipt {
         ok: true,
         action: "drag".to_string(),
@@ -502,6 +509,9 @@ pub fn scroll_wheel(
     dy: i32,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    if x.is_some() != y.is_some() {
+        return Err(anyhow!("x ve y birlikte verilmeli"));
+    }
     enforce_action_guard(None, allow_protected)?;
     if let (Some(cx), Some(cy)) = (x, y) {
         // Odak korumasız olsa da tekerlek olayı korumalı pencerenin üzerine gitmemeli.
@@ -686,6 +696,8 @@ pub fn click_ui_element_n(
     let target = format!("[{}] {} ({})", matched.mark, matched.name, matched.role);
     let region = verification_region(window_geometry, cx, cy);
 
+    // Eleman araması saniyeler sürebilir; D-Bus yolu girdi katmanından geçmediği için burada denetlenir.
+    crate::director::cancel::check()?;
     if let Some(txt) = set_text {
         let has_dbus = !matched.dbus_service.is_empty();
         // Sayısal kontrol: değer doğrudan yazılır (metin + Enter yedeği aşağıda).
@@ -787,6 +799,7 @@ pub fn click_ui_element_n(
     spans.mark("once_kare");
 
     let (receipt, verification) = with_verification_from(region, before, || {
+        crate::director::cancel::check()?;
         if use_dbus {
             if let Ok(true) = crate::eyes::ui_atspi::atspi_invoke_do_action(
                 &matched.dbus_service,
@@ -869,12 +882,7 @@ pub fn type_text(
     window_addr: Option<&str>,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
-    enforce_action_guard(window_addr, allow_protected)?;
-    if let Some(addr) = window_addr {
-        let norm = normalize_window_address(addr);
-        hypr_dispatch_cmd(&HyprDispatch::FocusWindow(norm))?;
-        thread::sleep(Duration::from_millis(30));
-    }
+    let target = focus_for_keyboard(window_addr, allow_protected)?;
 
     // Klavye önce (uygulama gerçek düzenleme olayı görür: Qt'de arama `textEdited` ile başlar, AT-SPI
     // ile yazılan metin aramayı başlatmıyordu). Sonra odaktaki tek satırlı alan geri okunur: yazarken
@@ -901,6 +909,8 @@ pub fn type_text(
         None
     };
 
+    // Alan aranırken (~50 ms) odak kaymış olabilir: ilk tuştan hemen önce bir daha bakılır.
+    verify_keyboard_target(target.as_deref(), allow_protected)?;
     let mut path = "wayland";
     if active_window_is_xwayland() {
         match X11Keyboard::connect().and_then(|kb| kb.type_text(text)) {
@@ -920,7 +930,7 @@ pub fn type_text(
         for wait in [80u64, 120, 200] {
             thread::sleep(Duration::from_millis(wait));
             let got = crate::eyes::ui_atspi::atspi_read_text(&f.dbus_service, &f.dbus_path).unwrap_or_default();
-            if got != expected {
+            if got != expected && crate::director::cancel::check().is_ok() {
                 repaired = crate::eyes::ui_atspi::atspi_replace_text(&f.dbus_service, &f.dbus_path, &expected) || repaired;
             }
         }
@@ -939,6 +949,41 @@ pub fn type_text(
     })
 }
 
+/// Hedef pencereyi odaklar ve odağın gerçekten geçtiğini bekler. Sabit 25–30 ms uyku yetmiyordu:
+/// odak geçmemişse metin o an önde olan pencereye gidiyordu.
+fn focus_for_keyboard(window_addr: Option<&str>, allow_protected: bool) -> Result<Option<String>> {
+    let guarded = guard_target(window_addr, allow_protected)?;
+    let (Some(_), Some(address)) = (window_addr, guarded) else { return Ok(None) };
+    if capture_desktop_state()?.active_window_address.as_deref() != Some(address.as_str()) {
+        hypr_dispatch_cmd(&HyprDispatch::FocusWindow(address.clone()))?;
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(15));
+            if capture_desktop_state()?.active_window_address.as_deref() == Some(address.as_str()) {
+                break;
+            }
+        }
+        // İstemcinin klavye girişini (enter) işlemesi için pay.
+        thread::sleep(Duration::from_millis(25));
+    }
+    Ok(Some(address))
+}
+
+/// Tuş göndermeden hemen önceki son denetim: odak hedefte mi, odaktaki pencere korumalı mı.
+fn verify_keyboard_target(expected: Option<&str>, allow_protected: bool) -> Result<()> {
+    let active = guard_target(None, allow_protected)?;
+    let Some(want) = expected else { return Ok(()) };
+    if active.as_deref() == Some(want) {
+        return Ok(());
+    }
+    let desk = capture_desktop_state()?;
+    let now = desk
+        .windows
+        .iter()
+        .find(|w| Some(w.address.as_str()) == desk.active_window_address.as_deref())
+        .map_or("yok".to_string(), |w| format!("{} «{}» ({})", w.address, w.title, w.class));
+    Err(anyhow!("FOCUS_LOST: odak hedef pencerede değil, tuş gönderilmedi (odaktaki pencere: {})", now))
+}
+
 /// Ajanın doğrudan gönderdiği tuş/yazma eyleminden sonra uygulamanın tepkisini bekler (en çok
 /// ~360 ms). Ajanlar Ctrl+L ve yazmayı art arda gönderiyor: adres çubuğu düzenleme kipine
 /// geçmeden gelen metin başka yere yazılıyor, Dolphin'de taşıma bu yüzden sessizce başarısız
@@ -955,12 +1000,8 @@ pub fn press_key_combo(
     window_addr: Option<&str>,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
-    enforce_action_guard(window_addr, allow_protected)?;
-    if let Some(addr) = window_addr {
-        let norm = normalize_window_address(addr);
-        hypr_dispatch_cmd(&HyprDispatch::FocusWindow(norm))?;
-        thread::sleep(Duration::from_millis(25));
-    }
+    let target = focus_for_keyboard(window_addr, allow_protected)?;
+    verify_keyboard_target(target.as_deref(), allow_protected)?;
 
     if active_window_is_xwayland() {
         if let Err(e) = X11Keyboard::connect().and_then(|kb| kb.send_combo(combo)) {
@@ -1125,6 +1166,10 @@ impl WaylandVirtualInput {
     }
 
     fn pointer_button(&mut self, button: u32, state: u32) -> Result<()> {
+        // Bırakma her zaman gider: iptal basılı düğme bırakmamalı.
+        if state == 1 {
+            crate::director::cancel::check()?;
+        }
         if self.wm {
             return crate::wm_backend::pointer_button(button, state == 1);
         }
@@ -1156,6 +1201,7 @@ impl WaylandVirtualInput {
     }
 
     fn pointer_scroll(&mut self, axis: u32, discrete_steps: i32) -> Result<()> {
+        crate::director::cancel::check()?;
         if self.wm {
             return crate::wm_backend::pointer_axis(axis, discrete_steps);
         }
@@ -1189,6 +1235,7 @@ impl WaylandVirtualInput {
         let chars: Vec<char> = text.chars().collect();
         let mut start = 0;
         while start < chars.len() {
+            crate::director::cancel::check()?;
             let mut unique_chars: Vec<char> = Vec::new();
             let mut end = start;
             while end < chars.len() {

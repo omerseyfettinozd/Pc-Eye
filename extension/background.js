@@ -34,7 +34,11 @@ const navSeq = new Map();      // sekme -> ana çerçeve gezinme sayacı
 const navPending = new Map();  // sekme -> gezinme sürüyor mu
 let eventSeq = 0;
 // Varsayılan ret: ajan görmeden yıkıcı bir onay sorusu kabul edilmesin.
-let dialogPolicy = { accept: false, text: null };
+const DEFAULT_POLICY = Object.freeze({ accept: false, text: null });
+const tabPolicies = new Map(); // sekme -> diyalog politikası; bir sekmenin metni ötekine gitmez
+const policyOf = (tabId) => tabPolicies.get(tabId) || DEFAULT_POLICY;
+// Sayfaya ulaştıktan sonra yinelenirse iki kez etki eden op'lar.
+const NO_RESEND = new Set([...ACTION_OPS, "scroll"]);
 const consoleBuf = new Map();  // sekme -> konsol olayları
 const dialogBuf = new Map();   // sekme -> diyalog olayları
 const networkBuf = new Map();  // sekme -> ağ istekleri
@@ -95,6 +99,11 @@ function formatDialog(d) {
   return d.type + " " + q + " -> " + JSON.stringify(d.answer === undefined ? null : d.answer);
 }
 
+// Sayfanın yazdığı metin listede yeni satır uyduramasın.
+function oneLine(s) {
+  return String(s).replace(/[\r\n\u0085\u2028\u2029]+/g, " ⏎ ");
+}
+
 function formatNet(e) {
   const st = e.error ? ("ERR(" + e.error + ")") : (e.status !== null ? String(e.status) : "...");
   const ms = e.ms !== null ? (" " + e.ms + "ms") : "";
@@ -119,7 +128,7 @@ function attachEvents(tabId, mark, result) {
   );
   if (errs.length) {
     // Düzey etiketi: console.error çıktısı ile yakalanmamış istisna karışmasın.
-    result.errors = errs.slice(0, 3).map((e) => "[" + (e.level === "error" ? "console.error" : e.level) + "] " + e.text.slice(0, 160));
+    result.errors = errs.slice(0, 3).map((e) => "[" + (e.level === "error" ? "console.error" : e.level) + "] " + oneLine(e.text.slice(0, 160)));
     if (errs.length > 3) result.errors_more = errs.length - 3;
   }
   return result;
@@ -172,6 +181,7 @@ browser.tabs.onRemoved.addListener((tabId) => {
   networkBuf.delete(tabId);
   tabOrigins.delete(tabId);
   tabUrls.delete(tabId);
+  tabPolicies.delete(tabId);
   for (const [reqId, info] of reqMap) {
     if (info.tabId === tabId) reqMap.delete(reqId);
   }
@@ -224,10 +234,11 @@ function hostnameOf(url) {
 }
 
 function deniedHost(url) {
-  const host = hostnameOf(url);
+  const host = hostnameOf(url).replace(/\.+$/, "");
   if (!host) return null;
-  if (allowList.some((p) => host.includes(p))) return null;
-  const pats = BUILTIN_DENY.concat(extraDeny).filter((p) => !allowList.includes(p));
+  // İzin yalnız tam ad ya da alt alan adıdır: alt dizgi eşleşmesi ilgisiz yasakları da kapatıyordu.
+  if (allowList.some((p) => host === p || host.endsWith("." + p))) return null;
+  const pats = BUILTIN_DENY.concat(extraDeny).filter((p) => p.includes(".") || !allowList.includes(p));
   return pats.some((p) => host.includes(p)) ? host : null;
 }
 
@@ -254,14 +265,18 @@ function assertScriptable(tab) {
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || typeof msg !== "object" || typeof msg.hook !== "string") return undefined;
   if (msg.hook === "hello") {
-    return Promise.resolve({ accept: dialogPolicy.accept, text: dialogPolicy.text });
+    const tab = sender && sender.tab;
+    // Yasak sekme ya da çerçeve politikayı ve metnini hiç görmez.
+    const hidden = !tab || deniedHost(tab.url || "") || deniedHost(sender.url || "");
+    const pol = hidden ? DEFAULT_POLICY : policyOf(tab.id);
+    return Promise.resolve({ accept: pol.accept, text: pol.text });
   }
   if (msg.hook !== "event") return undefined;
   if (!sender || !sender.tab || typeof sender.tab.id !== "number" || sender.tab.id < 0) return undefined;
 
   const tabUrl = sender.tab.url || "";
   const frameUrl = typeof msg.url === "string" ? msg.url.slice(0, 200) : "";
-  if (deniedHost(tabUrl) || (frameUrl && deniedHost(frameUrl))) return undefined;
+  if (deniedHost(tabUrl) || deniedHost(sender.url || "") || (frameUrl && deniedHost(frameUrl))) return undefined;
 
   const tabId = sender.tab.id;
   const t = Date.now();
@@ -372,8 +387,21 @@ async function resolveTab(args) {
 function tabInfo(t) {
   const url = t.url || "";
   // Yasak sayfalara varıldığında başlık sızmasın ve durum işaretlensin.
-  if (deniedHost(url)) return { tab: t.id, url, title: "", denied: true };
+  if (deniedHost(url)) return { tab: t.id, url: originOf(url), title: "", denied: true };
   return { tab: t.id, url, title: t.title || "" };
+}
+
+// Alt çerçevenin adresi sekmeninkinden ayrıdır: izinli sayfadaki yasak çerçeveye ileti gitmez.
+async function assertFrameAllowed(tabId, frameId) {
+  let f = null;
+  try {
+    f = await browser.webNavigation.getFrame({ tabId, frameId });
+  } catch (e) {
+    f = null;
+  }
+  if (!f || !/^https?:/i.test(f.url || "")) throw new Error("çerçeve bulunamadı, yeni snapshot alın: f" + frameId);
+  const h = deniedHost(f.url);
+  if (h) throw new Error("site yasak listesinde: " + h);
 }
 
 // ---- İçerik betiği çağrısı ----
@@ -398,6 +426,7 @@ async function pageCall(tab0, op, args, frameId = 0) {
   }
   assertAllowed(tab);
   assertScriptable(tab);
+  if (frameId !== 0) await assertFrameAllowed(tab.id, frameId);
 
   const seq0 = navSeq.get(tab.id) || 0;
   const navStarted = () => (navSeq.get(tab.id) || 0) !== seq0;
@@ -407,6 +436,10 @@ async function pageCall(tab0, op, args, frameId = 0) {
     reply = await browser.tabs.sendMessage(tab.id, { op, args }, { frameId });
   } catch (e1) {
     if (navStarted()) return { lost: true, seq0 };
+    // "Alıcı yok" dışındaki hatada betik iletiyi almış olabilir: eylem ikinci kez gönderilmez.
+    if (NO_RESEND.has(op) && !/receiving end does not exist/i.test(errText(e1))) {
+      throw new Error("eylemin sonucu bilinmiyor, yinelenmedi (snapshot ile doğrulayın): " + errText(e1));
+    }
     // Sayfa eklentiden önce açılmış olabilir: betiği enjekte edip bir kez dene.
     try {
       await injectContent(tab);
@@ -414,6 +447,7 @@ async function pageCall(tab0, op, args, frameId = 0) {
       // Gerçek enjeksiyon hatası gizlenmesin, teşhis için eklensin.
       throw new Error("bu sayfada içerik betiği çalışmaz: " + (tab.url || "") + " (" + errText(e2) + ")");
     }
+    if (frameId !== 0) await assertFrameAllowed(tab.id, frameId);
     try {
       reply = await browser.tabs.sendMessage(tab.id, { op, args }, { frameId });
     } catch (e3) {
@@ -493,7 +527,9 @@ async function afterAction(tab, r) {
   } catch (e) {
     // Yeni belgede içerik betiği yoksa sayaç 0 kalır.
   }
-  return { ok: true, url: t.url || "", title: t.title || "", version, navigated: true, changed: true };
+  const info = tabInfo(t);
+  delete info.tab;
+  return Object.assign({ ok: true, version, navigated: true, changed: true }, info);
 }
 
 // ---- Op'lar ----
@@ -503,8 +539,10 @@ async function listTabs() {
     id: t.id,
     window: t.windowId,
     active: !!t.active,
-    title: t.title || "",
-    url: t.url || "",
+    // Yasak sekmenin başlığı ve adresi listede de görünmez.
+    ...(deniedHost(t.url || "")
+      ? { title: "", url: "", denied: true }
+      : { title: t.title || "", url: t.url || "" }),
     status: t.status || ""
   }));
 }
@@ -519,6 +557,9 @@ function normalizeUrl(u) {
 async function opNavigate(args) {
   const url = normalizeUrl(args.url);
   if (/^file:/i.test(url)) throw new Error(FILE_URL_ERR);
+  if (url !== "about:blank" && !/^https?:$/.test(new URL(url).protocol)) {
+    throw new Error("yalnız http/https adresleri açılabilir");
+  }
   // Hedef yasaksa gezinmeden reddet; mevcut sekme yasak olsa da uzaklaşmaya izin ver.
   assertAllowed({ url });
   if (args.new_tab) {
@@ -659,7 +700,7 @@ async function opConsole(args) {
   });
 
   const picked = limit > 0 ? filtered.slice(-limit) : [];
-  const lines = picked.map((e) => "[" + e.level + "] " + e.text + " (" + e.frame + ")");
+  const lines = picked.map((e) => "[" + e.level + "] " + oneLine(e.text) + " (" + e.frame + ")");
   const lastSeq = all.length ? all[all.length - 1].seq : 0;
   if (args.clear) consoleBuf.delete(tab.id);
   return { tab: tab.id, count: lines.length, total, last_seq: lastSeq, lines };
@@ -693,25 +734,20 @@ async function opDialogs(args) {
   const tab = await resolveTab(args);
   assertAllowed(tab);
 
+  let policy = policyOf(tab.id);
   let changed = false;
   if (typeof args.accept === "boolean") {
-    dialogPolicy = { accept: args.accept, text: dialogPolicy.text };
+    policy = { accept: args.accept, text: policy.text };
     changed = true;
   }
   if (args.text !== undefined) {
     const txt = args.text === null ? null : String(args.text);
-    dialogPolicy = { accept: dialogPolicy.accept, text: txt };
+    policy = { accept: policy.accept, text: txt };
     changed = true;
   }
   if (changed) {
-    try {
-      const p = browser.tabs.sendMessage(tab.id, {
-        hook: "policy",
-        accept: dialogPolicy.accept,
-        text: dialogPolicy.text
-      });
-      if (p && typeof p.catch === "function") p.catch(() => {});
-    } catch (e) {}
+    tabPolicies.set(tab.id, policy);
+    await broadcastPolicy(tab.id, policy);
   }
 
   const all = dialogBuf.get(tab.id) || [];
@@ -724,7 +760,7 @@ async function opDialogs(args) {
   if (args.clear) dialogBuf.delete(tab.id);
   return {
     tab: tab.id,
-    policy: { accept: dialogPolicy.accept, text: dialogPolicy.text },
+    policy: { accept: policy.accept, text: policy.text },
     count: lines.length,
     last_seq: lastSeq,
     lines
@@ -767,7 +803,7 @@ async function opWait(tab, args) {
   } catch (e) {
     url = "";
   }
-  return { matched: false, elapsed_ms: Date.now() - t0, url };
+  return { matched: false, elapsed_ms: Date.now() - t0, url: deniedHost(url) ? originOf(url) : url };
 }
 
 // Çerçeve içi ref'ler ajana "e5f12" biçiminde sunulur; üst çerçeve ref'leri çıplak kalır.
@@ -821,12 +857,22 @@ async function collectFrameSnapshots(tab, a, result) {
   }
 }
 
+// Politika çerçeve çerçeve gönderilir: `frameId`siz yayın yasak alt çerçevelere de ulaşırdı.
 async function broadcastPolicy(tabId, policy) {
+  let frames = [];
   try {
-    await browser.tabs.sendMessage(tabId, { hook: "policy", accept: policy.accept, text: policy.text });
+    frames = (await browser.webNavigation.getAllFrames({ tabId })) || [];
   } catch (e) {
-    // Kancasız sayfada alıcı yoktur; yok sayılır.
+    return;
   }
+  const msg = { hook: "policy", accept: policy.accept, text: policy.text };
+  await Promise.all(frames
+    .filter((f) => f && !deniedHost(f.url || ""))
+    // Kancasız çerçevede alıcı yoktur; yok sayılır. Takılan çerçeve eylemi bekletmesin.
+    .map((f) => Promise.race([
+      browser.tabs.sendMessage(tabId, msg, { frameId: f.frameId }).catch(() => {}),
+      sleep(500)
+    ])));
 }
 
 // Eyleme özel diyalog yanıtı (`dialog: "accept"|"dismiss"`, `dialog_text`): yalnız bu eylem boyunca geçerlidir.
@@ -859,7 +905,7 @@ async function opPage(op, args) {
   try {
     return await opPageInner(tab, op, a);
   } finally {
-    await broadcastPolicy(tab.id, dialogPolicy);
+    await broadcastPolicy(tab.id, policyOf(tab.id));
   }
 }
 
@@ -881,9 +927,9 @@ async function opPageInner(tab, op, a) {
     const res = rf.result;
     delete res.settle;
     // Çerçevenin kendi adresi ajanı yanıltmasın diye sekmenin url'si ve başlığı döner.
-    const t = await browser.tabs.get(tab.id);
-    res.url = t.url || "";
-    res.title = t.title || "";
+    const info = tabInfo(await browser.tabs.get(tab.id));
+    res.url = info.url;
+    res.title = info.title;
     res.frame = fr.frameId;
     return isAction ? attachEvents(tab.id, mark, res) : res;
   }
@@ -898,6 +944,7 @@ async function opPageInner(tab, op, a) {
     return Object.assign({ tab: tab.id }, res);
   }
   let r = await pageCall(tab, op, a);
+  if (r.lost && op === "scroll") throw new Error("sayfa gezindi, kaydırma yinelenmedi");
   if (r.lost && !isAction) {
     await waitLoad(tab.id, r.seq0, NAV_WAIT_MS);
     r = await pageCall(tab, op, a);

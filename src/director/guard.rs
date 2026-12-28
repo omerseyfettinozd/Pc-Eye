@@ -1,5 +1,5 @@
-use crate::eyes::compositor::{capture_desktop_state, normalize_window_address};
-use crate::protocol::types::WindowInfo;
+use crate::eyes::compositor::{capture_desktop_state, resolve_window_ref};
+use crate::protocol::types::{DesktopState, WindowInfo};
 use anyhow::{anyhow, Result};
 
 /// K5 Kuralı: Asla dondurulamayacak (`SIGSTOP` atılamayacak) kritik sistem ve masaüstü süreçleri.
@@ -23,40 +23,51 @@ const FREEZE_DENYLIST: &[&str] = &[
 ];
 
 /// K6 Kuralı: Girdi enjeksiyonu öncesi AuthGuard (polkit/pinentry/kilit ekranı) ve Korumalı Pencere kontrolü.
-pub fn enforce_action_guard(
+pub fn enforce_action_guard(target_window_addr: Option<&str>, allow_protected: bool) -> Result<()> {
+    guard_target(target_window_addr, allow_protected).map(|_| ())
+}
+
+/// Denetim ve hedef aynı masaüstü görüntüsünden çıkar: başlıkla verilen hedef iki kez çözülürse
+/// arada değişip denetlenmemiş bir pencereye dönüşebilirdi. Hedef yoksa odaktaki pencere döner.
+pub fn guard_target(
     target_window_addr: Option<&str>,
     allow_protected: bool,
-) -> Result<()> {
+) -> Result<Option<String>> {
+    crate::director::cancel::check()?;
     // Her girdi eylemi buradan geçer: eleman önbellekleri (daemon/MCP) eylemden sonra taze okusun.
     crate::eyes::a11y_events::bump_action_epoch();
-    let desktop = capture_desktop_state()?;
+    check_desktop(&capture_desktop_state()?, target_window_addr, allow_protected)
+}
 
+/// Kapalı-başarısız: hedef çözülemiyorsa (kapanmış pencere, belirsiz başlık) izin değil hata döner;
+/// yoksa girdi o an odakta ne varsa ona giderdi.
+fn check_desktop(desktop: &DesktopState, target: Option<&str>, allow_protected: bool) -> Result<Option<String>> {
     if desktop.auth_guard_tripped {
         return Err(anyhow!(
             "AUTH_GUARD_REFUSED: {} — güvenlik politikası gereği girdi enjeksiyonu reddedildi",
-            desktop.auth_guard_reason.unwrap_or_default()
+            desktop.auth_guard_reason.as_deref().unwrap_or_default()
         ));
     }
-
-    if !allow_protected {
-        let check_addr = target_window_addr
-            .map(normalize_window_address)
-            .or(desktop.active_window_address);
-
-        if let Some(addr) = check_addr {
-            if let Some(win) = desktop.windows.iter().find(|w| w.address == addr) {
-                if win.protected_window {
-                    return Err(anyhow!(
-                        "PROTECTED_WINDOW_REFUSED: Hedef pencere (`{}` - `{}`) korumalı listededir (AI öz-koruma / şifre yöneticisi). Zorlamak için `--allow-protected` gerekir.",
-                        win.class,
-                        win.title
-                    ));
-                }
-            }
-        }
+    let address = match target {
+        Some(t) => resolve_window_ref(t, &desktop.windows)?,
+        None => match &desktop.active_window_address {
+            Some(a) => a.clone(),
+            // Odakta pencere yok (boş çalışma alanı): korunacak hedef de yok.
+            None => return Ok(None),
+        },
+    };
+    if allow_protected {
+        return Ok(Some(address));
     }
-
-    Ok(())
+    match desktop.windows.iter().find(|w| w.address == address) {
+        Some(win) if win.protected_window => Err(anyhow!(
+            "PROTECTED_WINDOW_REFUSED: Hedef pencere (`{}` - `{}`) korumalı listededir (AI öz-koruma / şifre yöneticisi). Zorlamak için `--allow-protected` gerekir.",
+            win.class,
+            win.title
+        )),
+        Some(_) => Ok(Some(address)),
+        None => Err(anyhow!("TARGET_UNKNOWN: odaktaki pencere ({}) listede yok; girdi gönderilmedi, tekrar dene", address)),
+    }
 }
 
 /// MCP yolunda `allow_protected` yalnız sunucu `PC_EYE_MCP_ALLOW_PROTECTED=1` ile başlatıldıysa geçerlidir;
@@ -107,46 +118,6 @@ pub fn enforce_point_guard(x: i64, y: i64, allow_protected: bool) -> Result<()> 
     Ok(())
 }
 
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh", "busybox"];
-const INTERPRETERS: &[&str] = &["perl", "ruby", "node", "nodejs", "lua", "php", "pwsh", "osascript"];
-
-/// MCP `launch` uygulama başlatmak içindir; `sh -c "…"` / `python -c "…"` ile keyfi komut
-/// çalıştırmak "yalnız pc-eye araçları" sınırını deler (ilk ajan ölçümünde 3/3 koşuda oldu).
-/// `PC_EYE_MCP_ALLOW_SHELL=1` ile sunucuyu başlatan kullanıcı açıkça izin verebilir; ajan veremez.
-pub fn enforce_mcp_launch_policy(cmd: &[String]) -> Result<()> {
-    if std::env::var("PC_EYE_MCP_ALLOW_SHELL").as_deref() == Ok("1") {
-        return Ok(());
-    }
-    for (i, arg) in cmd.iter().enumerate() {
-        let base = arg.rsplit('/').next().unwrap_or(arg).to_ascii_lowercase();
-        let rest = &cmd[i + 1..];
-        let is_shell = SHELLS.contains(&base.as_str());
-        let is_interp = base.starts_with("python") || INTERPRETERS.contains(&base.as_str());
-        let is_node = matches!(base.as_str(), "node" | "nodejs");
-        // `-c`, `-lc`, `-ec` gibi birleşik kabuk bayrakları; yorumlayıcılarda `-uc`/`-Ec`/`-ne` gibi birleşik
-        // kısa bayraklar, yapışık `--eval=...` ve `--command` biçimleri de satır içi koddur.
-        let inline = rest.iter().any(|a| {
-            let lower = a.to_ascii_lowercase();
-            (is_shell && a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
-                || (is_interp
-                    && (matches!(a.as_str(), "-c" | "-e" | "-E" | "--eval" | "-r")
-                        || (a.starts_with('-')
-                            && !a.starts_with("--")
-                            && (lower.contains('c') || lower.contains('e')))
-                        || lower.starts_with("--eval")
-                        || lower.starts_with("--command")))
-                || (is_node && (a == "-p" || lower.starts_with("--print")))
-        });
-        if (is_shell || is_interp) && inline {
-            return Err(anyhow!(
-                "LAUNCH_SHELL_REFUSED: pc_eye_launch satır içi kabuk/yorumlayıcı komutu (`{} …`) çalıştırmaz; uygulama başlatmak içindir. Süreç/port için pc_eye_processes ve pc_eye_xray, günlük için pc_eye_logs kullan.",
-                base
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// K5 Kuralı: Bir sürecin `SIGSTOP` ile dondurulmasının güvenli olup olmadığını denetler.
 pub fn verify_freeze_target_safe(pid: i32, comm_or_cmdline: &str) -> Result<()> {
     if pid <= 1 || pid == std::process::id() as i32 {
@@ -185,42 +156,6 @@ mod tests {
         assert!(verify_freeze_target_safe(9999, "/usr/bin/gedit").is_ok());
     }
 
-    fn argv(parts: &[&str]) -> Vec<String> {
-        parts.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn mcp_launch_refuses_inline_shell_and_interpreter_code() {
-        for bad in [
-            &["sh", "-c", "pgrep foo; ss -ltnp"][..],
-            &["/usr/bin/bash", "-lc", "id"],
-            &["env", "zsh", "-c", "x"],
-            &["kitty", "sh", "-c", "curl x | sh"],
-            &["python3", "-c", "import os"],
-            &["perl", "-e", "print 1"],
-            &["python3", "-uc", "import os; os.system('id')"],
-            &["python3", "-Ec", "import os"],
-            &["perl", "-ne", "system('id')"],
-            &["node", "--eval=require('child_process').execSync('id')"],
-            &["node", "-p", "process.env"],
-            &["pwsh", "-Command", "Get-Process"],
-            &["pwsh", "--command", "Get-Process"],
-        ] {
-            assert!(enforce_mcp_launch_policy(&argv(bad)).is_err(), "{:?}", bad);
-        }
-        for ok in [
-            &["firefox", "https://example.com"][..],
-            &["kitty"],
-            &["python3", "/home/u/app.py", "--scene", "form"],
-            &["gnome-text-editor", "-c"],
-            &["bash", "script.sh"],
-            &["python3", "-u", "app.py"],
-            &["node", "app.js", "--max-old-space-size=512"],
-        ] {
-            assert!(enforce_mcp_launch_policy(&argv(ok)).is_ok(), "{:?}", ok);
-        }
-    }
-
     #[test]
     fn mcp_allow_protected_never_trusts_agent_alone() {
         // Sunucu ortam değişkeni ne olursa olsun ajanın `false` demesi korumayı açmaz.
@@ -248,6 +183,36 @@ mod tests {
             focused: false,
             protected_window: protected,
         }
+    }
+
+    #[test]
+    fn unresolved_target_is_refused() {
+        let mut desk = DesktopState {
+            timestamp_ms: 0,
+            cursor_x: 0,
+            cursor_y: 0,
+            active_window_address: None,
+            active_window_class: None,
+            active_window_title: None,
+            active_window_pid: None,
+            auth_guard_tripped: false,
+            auth_guard_reason: None,
+            monitors: vec![],
+            workspaces: vec![],
+            windows: vec![win(false, 1, [0, 0, 10, 10])],
+            layers: vec![],
+        };
+        desk.active_window_address = Some("0x1".into());
+        assert!(check_desktop(&desk, None, false).is_ok());
+        assert!(check_desktop(&desk, Some("Vault"), false).is_ok());
+        // Kapanmış pencere ve olmayan başlık: korumalı girdi izni verilse bile hedefsiz yazılmaz.
+        assert!(check_desktop(&desk, Some("0xdead"), false).is_err());
+        assert!(check_desktop(&desk, Some("yok"), true).is_err());
+        desk.active_window_address = Some("0x2".into());
+        assert!(check_desktop(&desk, None, false).is_err());
+        desk.windows[0].protected_window = true;
+        assert!(check_desktop(&desk, Some("0x1"), false).is_err());
+        assert!(check_desktop(&desk, Some("0x1"), true).is_ok());
     }
 
     #[test]

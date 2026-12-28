@@ -21,7 +21,7 @@ bu turda **çalıştırılmadı**. Ölçülmemiş hiçbir üstünlük burada idd
 | Araç ölçümü | 31/31, kullanıcı ekranına sızıntı 0/31 | `evals/results/20261228-232036-yhprobe-probe.json` |
 | Ajan ölçümü | Haiku 60/60 (masaüstü), 72/72 (web) | Kasım ölçümü, bu turda tekrarlanmadı |
 | Yalıtılmış oturum | Hyprland değişkenleri olmadan da açıldı, uygulama başlattı, ekranı okudu | 2026-12-28 denemesi; gerçek GNOME/KDE'de denenmedi |
-| Güvenlik | Koruma, yalıtım ve yasak liste katmanlarında açık var | §4 |
+| Güvenlik | Koruma, yalıtım ve yasak liste katmanlarında açık vardı; doğrulananlar kapandı | §4, F11 |
 | Dağıtım | Kaynaktan elle derleme; lisans dosyası, CI ve sürüm yok | depo |
 
 Eski yol haritasından kalanlar: AT-SPI veri yolu yalıtımı (F7), OSWorld Calc alt kümesi (F10; koşucu yazıldı, hiç
@@ -75,7 +75,7 @@ Masaüstü sayısında cua ile yarışmak yerine bu üç kelimede (sistem, ölç
 
 Helium 10 kapsamda 80, Neon en riskli iki parçada 12 bulgu verdi (3 kritik, 33 yüksek, 51 orta, 5 düşük; modellerin kendi
 derecelendirmesi). En ciddi 14 sorun kodda doğrulandı, ikisi canlı üretildi. Kalanlar **henüz doğrulanmadı**.
-Ayrıntılar yamalar çıkana kadar burada yayımlanmaz. Sınıflar:
+Doğrulanmamış bulguların ayrıntısı burada yayımlanmaz. Sınıflar:
 
 | Sınıf | Etki |
 | --- | --- |
@@ -101,6 +101,15 @@ Her faz ölçüm setinde gerileme olmadan ve kabul ölçütü tutunca kapanır.
 | 5 | Tarayıcı: gerçek URL ayrıştırıcı, çerçeve düzeyinde yasak liste, gizli alan süzgeci | Kötü niyetli sayfa seti (`evals/fixtures/web/hostile-*`) |
 | 6 | İptal edilebilir eylemler; olay akışında kayıp bildirimi | Zaman aşımından sonra 0 girdi; kayıp her zaman raporlanır |
 | 7 | Kalan bulguların elenmesi | Her biri düzeltildi ya da gerekçeyle kapandı |
+
+**Durum (2026-12-28, ilk dilim):** doğrulanmış 14 sorun kapandı; ölçüm 31/31, sızıntı 0.
+
+- 1, 2, 3, 5 ve 6 tamam. 4'ün pano kısmı tamam, **AT-SPI veri yolu yalıtımı kaldı**. 7 (doğrulanmamış bulgular) kaldı.
+- Uygulama başlatma artık kurulu masaüstü uygulamalarıyla sınırlı. Geliştirilen bir uygulama için kullanıcı
+  `~/.config/pc-eye/launch-allow` dosyasına yolu (dosya ya da klasör) bir satır olarak ekler.
+- Bilinen sınır: uçbirim argümansız açılabilir ve ajan içine yazabilir. Bunu kapsam sınırı (F14) çözer.
+- Uzun metin yazılırken odak yalnız başta denetlenir; yazma ortasında çalınan odak yakalanmaz.
+- Zaman aşımına uğrayan çok adımlı **tarayıcı** programı (`browser run`) eklentide sürmeye devam edebilir.
 
 ### F12 — Kurulabilir sürüm (v0.4)
 

@@ -19,7 +19,7 @@ Binary path: `/home/chaple/.local/bin/pc-eye` (also registered as MCP server `pc
 | Something the user wants to see or use themselves ("open a video for me", "go to this site in my Firefox") | `pc-eye` (user's desktop) | Needs the user's own logged-in Firefox profile and screen. Touch only the window the task is about. |
 | Account creation, login, passwords, payments, OAuth/"Sign in with Google" consent | Navigate up to the screen, then stop and hand over | Credentials and consent are the user's step; never type passwords. |
 
-Developing a GUI app with pc-eye: build it, then `pc_eye_launch` (agent server) the dev binary or open `http://localhost:<port>` in Firefox inside the session → `snapshot` → act with `run` programs → verify with `snapshot`/`media`/`logs` (`logs` with the app pid shows its stderr; crashes appear as coredumps) → screenshots only for visual layout review. Recipes learned this way replay the flow later without a model.
+Developing a GUI app with pc-eye: build it, then `pc_eye_launch` (agent server) the dev binary (its folder must be in `~/.config/pc-eye/launch-allow`) or open `http://localhost:<port>` in Firefox inside the session → `snapshot` → act with `run` programs → verify with `snapshot`/`media`/`logs` (`logs` with the app pid shows its stderr; crashes appear as coredumps) → screenshots only for visual layout review. Recipes learned this way replay the flow later without a model.
 
 ## Web pages: use the browser bridge (`pc_eye_browser`)
 
@@ -42,7 +42,7 @@ For anything inside a web page prefer `pc_eye_browser` (CLI: `pc-eye browser <op
 ## Background events: `pc_eye_events` and `pc_eye_wait` event (F8)
 
 The daemon keeps one sequenced stream of everything that happens in the background: window events, system journal (warnings and worse), coredumps, files written/deleted/moved in Downloads and Desktop (more dirs: `~/.config/pc-eye/streams.json` `{"watch": [...]}`), systemd services (finished, failed) and network state.
-- `pc_eye_events {since: <last_seq from the previous call>, kinds: ["file","unit"]}` returns everything after that point — nothing is lost between calls (`dropped` > 0 only if 8192 events overflowed; `restarted: true` if the daemon was updated).
+- `pc_eye_events {since: <last_seq from the previous call, or the given next since when `more: true`>, kinds: ["file","unit"]}` returns everything after that point — nothing is lost between calls (`dropped` > 0 only if 8192 events overflowed; `restarted: true` if the daemon was updated).
 - Wait for something instead of polling: `pc_eye_wait {event:"event", match:"file:rapor.pdf"}` (download finished), `"unit:failed"` (a service crashed), `"journal:<text>"`. Keep `timeout_ms` ≤ 60000.
 - CLI: `pc-eye events --since N --kind file,journal [--follow]`, `pc-eye wait event --match file:rapor.pdf`.
 
@@ -89,7 +89,7 @@ Always prefer **semantic & telemetry inspection first**, and use **Vision (`pc-e
 3. **Inspect Process X-Ray (`xray`)**:
    - Call `pc_eye_xray` (or `pc-eye xray --window <addr>` / `--pid <pid>`) to inspect the entire **Application Process Cluster** (all descendant threads/helper processes), CPU/RSS/Disk I/O, `p50/p95/p99` spike statistics, open file descriptors (`/proc/<pid>/fd`), and live `TCP/UDP` network connections.
 
-   - **Find windowless processes (`processes`)**: `pc_eye_processes` / `pc-eye ps --match <text>` or `--port <n>` returns PID, command line, RAM and listening endpoints — use it to get the PID for `xray`. `pc_eye_launch` refuses inline shell/interpreter code (`sh -c`, `python -c`); it is for starting apps.
+   - **Find windowless processes (`processes`)**: `pc_eye_processes` / `pc-eye ps --match <text>` or `--port <n>` returns PID, command line, RAM and listening endpoints — use it to get the PID for `xray`. `pc_eye_launch` opens installed desktop apps (own options, files, http(s) URLs); shells, interpreters and wrappers are refused. A binary under development needs one line with its path or folder in `~/.config/pc-eye/launch-allow` (the user adds it).
 
 4. **Inspect Audio, Physical Waveform, WAV Recording & Browser URL (`audio`)**:
    - Call `pc_eye_audio` (or `pc-eye audio`) to read PipeWire streams, **real physical PCM 16-bit audio signal metrics** (`rms_dbfs`, `peak_dbfs`, `audible_signal`), and **D-Bus MPRIS media metadata** (including active browser tab URL `xesam:url` and playback status).

@@ -285,6 +285,7 @@ static DISPATCH_MODE: AtomicU8 = AtomicU8::new(0);
 /// Tek merkezî dispatch noktası: önce bilinen/çalışan sözdizimini dener, hata olursa diğerine düşer.
 /// Başarılı sözdizimi sonraki çağrılar için hatırlanır. Her iki yol da başarısızsa ilk hata döner.
 pub fn hypr_dispatch_cmd(d: &HyprDispatch) -> Result<String> {
+    crate::director::cancel::check()?;
     let attempts: [(u8, String); 2] = if DISPATCH_MODE.load(Ordering::Relaxed) == 2 {
         [(2, d.legacy()), (1, d.lua())]
     } else {
@@ -315,14 +316,24 @@ pub fn is_auth_surface(text: &str) -> bool {
     AUTH_KEYWORDS.iter().any(|k| lower.contains(k))
 }
 
+/// `/home/u/pc-eye`, `src/pc-eye` dosya yoludur; `1password.com/giris`, `https://…` adrestir ve denetlenir.
+fn is_file_path_word(word: &str) -> bool {
+    match word.split_once('/') {
+        None => false,
+        Some((head, _)) => head == "file:" || head.starts_with('.') || !head.contains(['.', ':']),
+    }
+}
+
 pub fn is_protected_window(class: &str, title: &str) -> bool {
+    // Tarayıcıda başlığı sayfa yazar: `1Password/Giriş` yol sayılıp denetimden düşmemeli.
+    let browser = crate::eyes::ui_atspi::is_browser_class(class);
     let c = class.to_ascii_lowercase();
     // Başlıktaki dosya yolu parçaları (`/…/pc-eye-eval/…`) eşleşmeye katılmaz: dosya yöneticisi ya da
     // düzenleyici bir klasörü gösterdi diye pencere korumalı sayılıp ajanın girdisi reddediliyordu
     // (Dolphin araması: başlık tam yolu içeriyor). Uygulama adı ve başlığın geri kalanı yine denetlenir.
     let t: String = title
         .split_whitespace()
-        .filter(|w| !w.contains('/'))
+        .filter(|w| browser || !is_file_path_word(w))
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase();
@@ -884,6 +895,10 @@ mod window_ref_tests {
     fn protected_window_ignores_paths_in_title() {
         assert!(!is_protected_window("org.kde.dolphin", "/run/user/1000/pc-eye-eval/x İçinde “rapor” Araması — Dolphin"));
         assert!(!is_protected_window("org.kde.kate", "notlar.md — ~/Belgeler/Pc-Eye/docs — Kate"));
+        assert!(!is_protected_window("org.kde.kate", "src/pc-eye/main.rs — Kate"));
+        // Tarayıcı başlığındaki adres dosya yolu değildir: parola yöneticisi sayfası korunur.
+        assert!(is_protected_window("firefox", "1Password/Giriş — Mozilla Firefox"));
+        assert!(is_protected_window("firefox", "my.1password.com/signin — Mozilla Firefox"));
         assert!(is_protected_window("firefox", "PC-Eye Gözlem Paneli — Mozilla Firefox"));
         assert!(is_protected_window("org.keepassxc.KeePassXC", "Veritabanı"));
         assert!(is_protected_window("polkit-gnome-authentication-agent-1", "Kimlik doğrulama"));

@@ -24,7 +24,9 @@ fn window_place(addr: &str) -> Option<(i64, i64)> {
 
 /// Pencere ve çalışma alanı yönetimi (Hyprland IPC).
 pub fn manage_window(action: &str, target: Option<&str>, arg: Option<&str>) -> Result<ActionReceipt> {
-    enforce_action_guard(target, false)?;
+    // `workspace` hedefi pencere değil çalışma alanı adıdır; odaktaki korumalı pencereye girdi de gitmez.
+    let workspace = action.eq_ignore_ascii_case("workspace");
+    enforce_action_guard(target.filter(|_| !workspace), workspace)?;
 
     let dispatch_cmd: HyprDispatch = match action.to_ascii_lowercase().as_str() {
         "focus" => {
@@ -190,6 +192,7 @@ pub fn launch_application(
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file));
 
+    crate::director::cancel::check()?;
     let mut child = command
         .spawn()
         .with_context(|| format!("Uygulama başlatılamadı: {:?}", cmd_args))?;
@@ -344,7 +347,10 @@ pub fn inspect_clipboard_rich() -> Result<crate::protocol::types::ClipboardRepor
     };
 
     let mut history = Vec::new();
-    if let Ok(ch_out) = Command::new("cliphist").arg("list").output() {
+    // cliphist veritabanı kullanıcının panosudur; ajan oturumu onu göremez.
+    if crate::session::active_name().is_some() {
+        // geçmiş boş kalır
+    } else if let Ok(ch_out) = Command::new("cliphist").arg("list").output() {
         if ch_out.status.success() {
             let stdout = String::from_utf8_lossy(&ch_out.stdout);
             for line in stdout.lines().take(15) {
@@ -391,7 +397,11 @@ pub fn clipboard_action_ext(
     file_path: Option<&str>,
     restore_id: Option<&str>,
 ) -> Result<serde_json::Value> {
+    crate::director::cancel::check()?;
     if let Some(id) = restore_id {
+        if crate::session::active_name().is_some() {
+            return Err(anyhow!("pano geçmişi kullanıcıya aittir; ajan oturumunda geri yüklenemez"));
+        }
         let dec = Command::new("cliphist")
             .args(["decode", id.trim()])
             .output()

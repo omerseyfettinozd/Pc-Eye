@@ -9,9 +9,11 @@
 
   // Varsayılan ret: ajan görmeden "silinsin mi?" gibi bir soru onaylanmasın.
   let policy = { accept: false, text: null };
-  let winStart = 0;
-  let winCount = 0;
-  let dropped = 0;
+  // Diyalogların bütçesi ayrı: konsol gürültüsü onay sorusunun kaydını düşüremesin.
+  const budgets = {
+    dialog: { start: 0, count: 0, dropped: 0 },
+    console: { start: 0, count: 0, dropped: 0 }
+  };
 
   function safeStr(v) {
     try {
@@ -53,27 +55,26 @@
 
   function emit(payload) {
     const now = Date.now();
-    if (now - winStart >= RATE_WINDOW_MS) {
-      if (dropped > 0) {
-        const n = dropped;
-        dropped = 0;
-        winStart = now;
-        winCount = 1;
+    const b = payload.kind === "dialog" ? budgets.dialog : budgets.console;
+    if (now - b.start >= RATE_WINDOW_MS) {
+      const n = b.dropped;
+      b.dropped = 0;
+      b.start = now;
+      b.count = 0;
+      if (n > 0) {
+        b.count = 1;
         sendEvent({
           kind: "console",
           level: "warn",
           text: "pc-eye: " + n + " olay atlandı"
         });
-      } else {
-        winStart = now;
-        winCount = 0;
       }
     }
-    if (winCount >= RATE_LIMIT) {
-      dropped += 1;
+    if (b.count >= RATE_LIMIT) {
+      b.dropped += 1;
       return;
     }
-    winCount += 1;
+    b.count += 1;
     sendEvent(payload);
   }
 

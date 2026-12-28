@@ -38,6 +38,20 @@ pub fn active_name() -> Option<String> {
     std::env::var("PC_EYE_SESSION").ok().filter(|n| valid_name(n))
 }
 
+/// Geçersiz ad "oturum yok" sayılınca ajan kullanıcının gerçek masaüstünü sürüyordu: her komuttan
+/// önce çağrılır, hata verir. Boş değer de hatadır (`PC_EYE_SESSION="$AD"`, AD tanımsız).
+pub fn validate_env() -> Result<()> {
+    check_env_value(std::env::var_os("PC_EYE_SESSION").as_deref())
+}
+
+fn check_env_value(value: Option<&std::ffi::OsStr>) -> Result<()> {
+    match value {
+        None => Ok(()),
+        Some(v) if v.to_str().map_or(false, valid_name) => Ok(()),
+        Some(v) => Err(anyhow!("PC_EYE_SESSION geçersiz: {:?} (harf, rakam, `-` ve `_`)", v)),
+    }
+}
+
 fn runtime_base() -> PathBuf {
     PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()))
 }
@@ -47,6 +61,10 @@ fn session_dir(name: &str) -> PathBuf {
 }
 
 fn load(name: &str) -> Option<Value> {
+    // Ad yola katılır ve `stop` o klasörü siler: `../x` buraya hiç ulaşmamalı.
+    if !valid_name(name) {
+        return None;
+    }
     let text = std::fs::read_to_string(session_dir(name).join("session.json")).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -191,6 +209,23 @@ fn has_tag(pid: i64, tag: &str) -> bool {
     std::fs::read(format!("/proc/{}/environ", pid))
         .map(|env| env.split(|b| *b == 0).any(|kv| kv == want.as_bytes()))
         .unwrap_or(false)
+}
+
+fn is_session_daemon(pid: i32, name: &str) -> bool {
+    if pid <= 1 {
+        return false;
+    }
+    let read = |f: &str| std::fs::read(format!("/proc/{}/{}", pid, f)).unwrap_or_default();
+    looks_like_daemon(&read("cmdline"), &read("environ"), name)
+}
+
+fn looks_like_daemon(cmdline: &[u8], environ: &[u8], name: &str) -> bool {
+    let want = format!("PC_EYE_SESSION={}", name);
+    let mut args = cmdline.split(|b| *b == 0);
+    let program = String::from_utf8_lossy(args.next().unwrap_or_default()).into_owned();
+    program.rsplit('/').next() == Some("pc-eye")
+        && args.next() == Some(b"daemon".as_slice())
+        && environ.split(|b| *b == 0).any(|kv| kv == want.as_bytes())
 }
 
 /// Bu oturumun örneğinin kimliği, PID'i ve Wayland soketi (`hyprland.lock`: "pid\nwayland-N").
@@ -582,7 +617,10 @@ pub fn stop(name: &str) -> Result<Value> {
         .ok()
         .and_then(|p| p.trim().parse::<i32>().ok())
     {
-        unsafe { libc::kill(dpid, libc::SIGTERM) };
+        // PID başka bir sürece geçmiş olabilir: yalnız bu oturumun kendi daemon'u öldürülür.
+        if is_session_daemon(dpid, name) {
+            unsafe { libc::kill(dpid, libc::SIGTERM) };
+        }
     }
     if let Some(module) = info["audio_module"].as_u64() {
         let _ = std::process::Command::new("pactl").args(["unload-module", &module.to_string()]).output();
@@ -618,6 +656,26 @@ mod tests {
         assert!(!valid_name("../x"));
         assert!(!valid_name(""));
         assert!(!valid_name("a b"));
+    }
+
+    #[test]
+    fn invalid_session_env_is_an_error_not_the_users_desktop() {
+        use std::ffi::OsStr;
+        assert!(check_env_value(None).is_ok());
+        assert!(check_env_value(Some(OsStr::new(""))).is_err());
+        assert!(check_env_value(Some(OsStr::new("agent"))).is_ok());
+        assert!(check_env_value(Some(OsStr::new("a b"))).is_err());
+        assert!(check_env_value(Some(OsStr::new("../x"))).is_err());
+        assert!(load("../x").is_none());
+    }
+
+    #[test]
+    fn only_own_daemon_is_recognized() {
+        let env = b"A=1\0PC_EYE_SESSION=agent\0".as_slice();
+        assert!(looks_like_daemon(b"/x/pc-eye\0daemon\0", env, "agent"));
+        assert!(!looks_like_daemon(b"/x/pc-eye\0daemon\0", env, "agent2"));
+        assert!(!looks_like_daemon(b"/usr/bin/vim\0daemon\0", env, "agent"));
+        assert!(!looks_like_daemon(b"/x/pc-eye\0mcp\0", env, "agent"));
     }
 
     #[test]

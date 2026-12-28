@@ -165,6 +165,8 @@ pub fn inspect_window_ui(
             let started_at = Instant::now();
             loop {
                 let generations_before = a11y_events::generations_snapshot();
+                // Dönem, tarama sürerken değişirse eski ağacı yazmamak için önceden okunur.
+                let epoch_before = a11y_events::action_epoch();
                 let (found, saw_document, services) =
                     atspi_bus::block_on(collect_atspi_elements_for_window(
                         &conn,
@@ -188,9 +190,16 @@ pub fn inspect_window_ui(
                     && started_at.elapsed() < Duration::from_millis(1000);
                 let done = (!browser && !app_warming) || (browser && saw_document && !sparse) || Instant::now() >= deadline;
                 if done {
-                    // Tarayıcıda belge henüz yoksa sonuç geçicidir; önbelleğe alınmaz.
-                    if !browser || saw_document {
-                        store_tree(key, &win, generations_before, &services, &elements);
+                    // Belge yoksa veya seyrekse sonuç geçicidir; önbelleğe alınmaz.
+                    if !browser || (saw_document && !sparse) {
+                        store_tree(
+                            key,
+                            &win,
+                            generations_before,
+                            epoch_before,
+                            &services,
+                            &elements,
+                        );
                     } else {
                         page_loading = true;
                     }
@@ -473,6 +482,14 @@ fn cluster_pids_cached(root: i32) -> HashSet<i32> {
     set
 }
 
+/// Ad eşleşmesi yalnız PID çözülememiş ve sınıf boş değilken denenir.
+fn name_may_match(conn_pid: Option<i32>, app_name: &str, win_class_lower: &str) -> bool {
+    conn_pid.is_none()
+        && !win_class_lower.is_empty()
+        && !app_name.is_empty()
+        && (win_class_lower.contains(app_name) || app_name.contains(win_class_lower))
+}
+
 async fn collect_atspi_elements_for_window(
     conn: &zbus::Connection,
     win: &WindowInfo,
@@ -506,8 +523,8 @@ async fn collect_atspi_elements_for_window(
 
     for (service, root_path, conn_pid, app_name) in apps {
         let pid_matches = conn_pid.map(|p| cluster_pids.contains(&p)).unwrap_or(false);
-        let name_matches = !app_name.is_empty()
-            && (win_class_lower.contains(&app_name) || app_name.contains(&win_class_lower));
+        // PID çözülmüşse ad eşleşmesi başka süreci bu pencereye bağlamaz.
+        let name_matches = name_may_match(conn_pid, app_name.as_str(), &win_class_lower);
 
         if pid_matches {
             pid_services.push((service, root_path));
@@ -843,11 +860,16 @@ fn store_tree(
     key: String,
     win: &WindowInfo,
     generations_before: Option<std::collections::HashMap<String, u64>>,
+    epoch_before: String,
     services: &[String],
     elements: &[UiElement],
 ) {
+    // Tarama sırasında dönem değiştiyse eylem öncesi ağacı yeni dönemle yazma.
+    if epoch_before != a11y_events::action_epoch() {
+        return;
+    }
     let Some(before) = generations_before else { return };
-    let epoch = a11y_events::action_epoch();
+    let epoch = epoch_before;
     // Uygulama henüz AT-SPI'a kaydolmamışsa (yeni açılmış) izlenecek servis yoktur: hiçbir olay
     // bu kaydı geçersiz kılamaz ve boş/eksik sonuç 5 sn boyunca dönerdi. Böyle sonuç saklanmaz.
     if services.is_empty() || elements.is_empty() {
@@ -896,6 +918,11 @@ struct WindowMarks {
 const MARK_REGISTRY_WINDOWS: usize = 24;
 const MARK_REGISTRY_KEYS: usize = 4000;
 
+/// Taşmada yalnız anahtarlar temizlenir; mark sayacı korunur.
+fn clear_mark_keys_keep_next(entry: &mut WindowMarks) {
+    entry.keys.clear();
+}
+
 /// `marks_registry.json` daemon, MCP ve CLI arasında paylaşılır: oku-değiştir-yaz yarışında ikinci
 /// yazan birincinin kayıtlarını siliyordu. Kilit, sahibi düşünce fd kapanarak bırakılır.
 struct MarkRegistryLock(std::fs::File);
@@ -927,7 +954,8 @@ fn stabilize_marks(window: &str, elements: &mut [UiElement]) {
         .unwrap_or_default();
     let entry = registry.entry(window.to_string()).or_default();
     if entry.keys.len() > MARK_REGISTRY_KEYS {
-        *entry = WindowMarks::default();
+        // Sayaç korunur; eski mark numaraları yeni elemanlara yeniden verilmez.
+        clear_mark_keys_keep_next(entry);
     }
     for e in elements.iter_mut() {
         let key = element_key(e);
@@ -1230,6 +1258,30 @@ mod tests {
         for c in ["zenity", "org.kde.dolphin", "kitty", "org.gnome.Chromatic"] {
             assert!(!is_browser_window(c), "{}", c);
         }
+    }
+
+    #[test]
+    fn name_match_only_when_pid_unresolved_and_class_nonempty() {
+        assert!(name_may_match(None, "firefox", "firefox"));
+        assert!(name_may_match(None, "zen", "zenity"));
+        assert!(!name_may_match(Some(123), "firefox", "firefox"));
+        assert!(!name_may_match(None, "firefox", ""));
+        assert!(!name_may_match(None, "", "firefox"));
+        assert!(!name_may_match(None, "kitty", "firefox"));
+    }
+
+    #[test]
+    fn mark_overflow_clears_keys_but_keeps_next() {
+        let mut entry = WindowMarks {
+            next: 4001,
+            touched: 42,
+            ..Default::default()
+        };
+        entry.keys.insert("a".to_string(), 1);
+        entry.keys.insert("b".to_string(), 2);
+        clear_mark_keys_keep_next(&mut entry);
+        assert!(entry.keys.is_empty());
+        assert_eq!(entry.next, 4001);
     }
 
     #[test]

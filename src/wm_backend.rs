@@ -342,6 +342,7 @@ pub fn type_text(text: &str) -> Result<()> {
         if i > 0 {
             std::thread::sleep(Duration::from_millis(3));
         }
+        crate::director::cancel::check()?;
         let r = request(json!({ "op": "type", "text": ch.to_string() }))?;
         if let Some(s) = r["skipped"].as_array() {
             skipped.extend(s.iter().filter_map(|v| v.as_str().map(String::from)));

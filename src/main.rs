@@ -458,6 +458,7 @@ fn main() {
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
+    session::validate_env()?;
     // MCP sunucusu Claude Code her açıldığında başlar: oturum ilk araç çağrısında açılır ki
     // kullanılmayan her oturum için boşta bir iç Hyprland çalışmasın.
     if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. } | Commands::OcrServer) {

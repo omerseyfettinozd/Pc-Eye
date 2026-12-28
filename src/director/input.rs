@@ -374,7 +374,22 @@ fn focus_window_at(x: i64, y: i64) {
                 && y < w.y + w.height
         })
         .min_by_key(|w| (!w.focused, !w.floating, w.width * w.height));
-    let Some(win) = target else { return };
+    if let Some(win) = target {
+        focus_and_settle(win);
+    }
+}
+
+/// Hedef pencere başka bir pencerenin altındaysa tıklama üsttekine giderdi: önce hedef öne alınır.
+fn raise_target(window_addr: Option<&str>) {
+    let Some(t) = window_addr else { return };
+    let Ok(desk) = capture_desktop_state() else { return };
+    let Ok(addr) = crate::eyes::compositor::resolve_window_ref(t, &desk.windows) else { return };
+    if let Some(win) = desk.windows.iter().find(|w| w.address == addr) {
+        focus_and_settle(win);
+    }
+}
+
+fn focus_and_settle(win: &crate::protocol::types::WindowInfo) {
     if win.focused {
         return;
     }
@@ -698,6 +713,9 @@ pub fn click_ui_element_n(
 
     // Eleman araması saniyeler sürebilir; D-Bus yolu girdi katmanından geçmediği için burada denetlenir.
     crate::director::cancel::check()?;
+    if set_text.is_none() {
+        crate::director::control::confirm(&matched.name)?;
+    }
     if let Some(txt) = set_text {
         let has_dbus = !matched.dbus_service.is_empty();
         // Sayısal kontrol: değer doğrudan yazılır (metin + Enter yedeği aşağıda).
@@ -744,6 +762,7 @@ pub fn click_ui_element_n(
             }
             // Gerçek klavye girdisi uygulamanın kendi olaylarını tetikler. Ctrl+A ile mevcut içerik
             // seçilir ki "yaz" eklemek değil değiştirmek olsun.
+            raise_target(window_addr);
             click_at(Some(cx), Some(cy), "left", 1, allow_protected)?;
             thread::sleep(Duration::from_millis(25));
             press_key_combo("ctrl+a", window_addr, allow_protected)?;
@@ -779,6 +798,7 @@ pub fn click_ui_element_n(
         && !matched.dbus_service.is_empty()
         && ACTIONABLE_ROLES.contains(&matched.role.as_str());
     if !use_dbus {
+        raise_target(window_addr);
         // "Önce" karesine tıklamadan bağımsız değişimler girmesin ki doğrulama hedefin kendi
         // tepkisini ölçsün: headless çıkışta imleç kareye çizilir, üzerine gelme vurgusu oluşur ve
         // odaksız pencere ilk tıklamada pasif→aktif görünüme geçip yeniden boyanır.

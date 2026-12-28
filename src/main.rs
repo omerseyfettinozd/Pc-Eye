@@ -308,7 +308,40 @@ enum Commands {
     Daemon,
 
     /// Model Context Protocol (MCP) JSON-RPC 2.0 stdio sunucusunu başlatır
-    Mcp,
+    Mcp {
+        /// Yalnız oku: girdi, başlatma ve değiştiren her araç kapalı (ya da PC_EYE_READ_ONLY=1)
+        #[arg(long)]
+        read_only: bool,
+        /// Yalnız bu uygulamalar, virgülle: kate,firefox (ya da PC_EYE_SCOPE)
+        #[arg(long)]
+        scope: Option<String>,
+        /// Sil/Gönder/Öde gibi düğmelerden önce bildirimle sor (ya da PC_EYE_CONFIRM=1)
+        #[arg(long)]
+        confirm: bool,
+    },
+
+    /// Acil durdurma: bütün ajanların girdisini anında keser (kısayola bağlayın), `resume` sürdürür
+    Stop {
+        /// Yalnız bu ajan oturumu
+        #[arg(long)]
+        session: Option<String>,
+    },
+
+    /// Durdurulan ajanları sürdürür
+    Resume {
+        #[arg(long)]
+        session: Option<String>,
+    },
+
+    /// Ajanların eylem günlüğü (yazılan metin maskeli)
+    Actions {
+        #[arg(long, default_value_t = 30)]
+        last: usize,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
 
     /// Canlı Web Gözlem Paneli ve HTTP API sunucusunu başlatır
     Serve {
@@ -471,7 +504,7 @@ fn run() -> Result<()> {
     session::validate_env()?;
     // MCP sunucusu Claude Code her açıldığında başlar: oturum ilk araç çağrısında açılır ki
     // kullanılmayan her oturum için boşta bir iç Hyprland çalışmasın.
-    if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. } | Commands::OcrServer | Commands::Init { .. }) {
+    if !matches!(cli.command, Commands::Session { .. } | Commands::Mcp { .. } | Commands::OcrServer | Commands::Init { .. } | Commands::Stop { .. } | Commands::Resume { .. } | Commands::Actions { .. }) {
         session::activate(!matches!(cli.command, Commands::Daemon | Commands::BrowserHost { .. }))?;
     }
 
@@ -817,7 +850,24 @@ fn run() -> Result<()> {
         Commands::Daemon => {
             daemon::server::run_daemon_forever()?;
         }
-        Commands::Mcp => {
+        Commands::Stop { session } => {
+            session.as_deref().map(session::check_name).transpose()?;
+            director::control::stop(session.as_deref())?;
+            println!("Durduruldu: {}. Sürdürmek için: pc-eye resume", session.as_deref().unwrap_or("bütün ajanlar"));
+        }
+        Commands::Resume { session } => {
+            session.as_deref().map(session::check_name).transpose()?;
+            director::control::resume(session.as_deref())?;
+            let still = director::control::is_stopped(session.as_deref());
+            println!("{}", if still { "Genel durdurma hâlâ açık: pc-eye resume" } else { "Sürüyor" });
+        }
+        Commands::Actions { last, session, json } => {
+            for v in director::control::recent(last, session.as_deref()) {
+                println!("{}", if json { v.to_string() } else { director::control::format_entry(&v) });
+            }
+        }
+        Commands::Mcp { read_only, scope, confirm } => {
+            director::control::configure(read_only, scope.as_deref(), confirm);
             mcp::run_mcp_stdio_server()?;
         }
         Commands::OcrServer => {

@@ -69,6 +69,15 @@ fn load(name: &str) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
+/// Ad yola katılmadan önce denetlenir.
+pub fn check_name(name: &str) -> Result<()> {
+    if valid_name(name) {
+        Ok(())
+    } else {
+        Err(anyhow!("geçersiz oturum adı: {}", name))
+    }
+}
+
 fn is_wm(info: &Value) -> bool {
     info["backend"].as_str() == Some("wm")
 }

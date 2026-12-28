@@ -370,7 +370,7 @@ fn mask_value(v: &Value) -> Value {
 }
 
 // Deftere yazılacak URL: sorgu/parça kırpılır, kullanıcı:parola maskelenir, web dışı gövde yazılmaz.
-fn mask_url(url: &str) -> String {
+pub(crate) fn mask_url(url: &str) -> String {
     let clean = clean_url_input(url);
     let clean = &clean[..clean.find(['?', '#']).unwrap_or(clean.len())];
     let (prefix, rest) = match split_scheme(clean) {
@@ -907,6 +907,14 @@ pub fn command(op: &str, args: &serde_json::Value) -> anyhow::Result<serde_json:
     if op == "config" {
         bail!("'config' işlemi dışarıdan çağrılamaz");
     }
+    // Çok adımlı `run` da her adımda buradan geçer: süresi dolan ya da durdurulan çağrının kalan
+    // adımları sayfada sürmez.
+    if crate::director::control::mutates("pc_eye_browser", &json!({ "op": op, "accept": args.get("accept") })) {
+        crate::director::cancel::check()?;
+    }
+    if op == "click" {
+        confirm_click(args)?;
+    }
     match op {
         "install" => cmd_install(),
         "pack" => cmd_pack(),
@@ -978,6 +986,26 @@ pub fn command(op: &str, args: &serde_json::Value) -> anyhow::Result<serde_json:
             request(other, args.clone(), timeout)
         }
     }
+}
+
+/// Onay açıksa tıklanacak elemanın görünen adı denetlenir; `ref` verildiyse adı sayfa özetinden bulunur.
+fn confirm_click(args: &Value) -> Result<()> {
+    if let Some(name) = args.get("name").and_then(Value::as_str) {
+        crate::director::control::confirm(name)?;
+    }
+    let Some(r) = args.get("ref").and_then(Value::as_str).filter(|_| crate::director::control::confirm_enabled()) else {
+        return Ok(());
+    };
+    let mut q = json!({ "all": true });
+    if let Some(tab) = args.get("tab").filter(|v| !v.is_null()) {
+        q["tab"] = tab.clone();
+    }
+    let snap = request("snapshot", q, Duration::from_secs(12))?;
+    let mark = format!("[{}]", r);
+    let text = snap.to_string();
+    // Satır bulunamazsa hedefin ne olduğu bilinmiyor: "sil" gibi davranıp sorulur.
+    let line = text.split("\\n").chain(text.split('"')).find(|l| l.contains(&mark) && l.len() < 2000);
+    crate::director::control::confirm(line.unwrap_or("Sil: bilinmeyen hedef"))
 }
 
 /// Sayfayı değiştiren tekil eylemler: sonuçlarına sayfada değişen satırlar eklenir.

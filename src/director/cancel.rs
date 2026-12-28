@@ -18,13 +18,14 @@ pub fn bind(flag: CancelFlag) {
     CURRENT.with(|c| *c.borrow_mut() = Some(flag));
 }
 
-/// Her girdi ve başlatma işleminden hemen önce çağrılır. CLI'da bayrak yoktur, hep geçer.
+/// Her girdi ve başlatma işleminden hemen önce çağrılır. CLI'da bayrak yoktur;
+/// kullanıcının durdurması ve salt okunur kip orada da geçerlidir.
 pub fn check() -> Result<()> {
     let cancelled = CURRENT.with(|c| c.borrow().as_ref().map_or(false, |f| f.load(Ordering::SeqCst)));
     if cancelled {
         Err(anyhow!("ACTION_CANCELLED: çağrı üst süreyi aştı, kalan girdiler gönderilmedi"))
     } else {
-        Ok(())
+        crate::director::control::check_input()
     }
 }
 

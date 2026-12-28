@@ -61,6 +61,15 @@ pub fn run_mcp_stdio_server() -> Result<()> {
     Ok(())
 }
 
+/// Kipin izin vermediği araçlar hiç listelenmez: ajan reddedilecek çağrıya tur harcamaz.
+fn visible_tools() -> Value {
+    let mut tools = mcp_tools_schema();
+    if let Some(list) = tools.as_array_mut() {
+        list.retain(|t| crate::director::control::tool_visible(t["name"].as_str().unwrap_or_default()));
+    }
+    tools
+}
+
 pub fn handle_mcp_request(req: &Value) -> Option<Value> {
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
     let id = req.get("id").cloned();
@@ -94,7 +103,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
             "jsonrpc": "2.0",
             "id": id_val,
             "result": {
-                "tools": mcp_tools_schema()
+                "tools": visible_tools()
             }
         })),
         "tools/call" => {
@@ -166,8 +175,12 @@ fn dispatch_tool_call_bounded(name: &str, args: &Value) -> Result<Vec<Value>> {
     let (owned_name, owned_args) = (name.to_string(), args.clone());
     let started = std::time::Instant::now();
     let result = run_with_deadline(name, tool_call_budget(args), move || {
+        crate::session::ensure_alive()?;
+        crate::director::control::check_tool(&owned_name, &owned_args)?;
         dispatch_tool_call(&owned_name, &owned_args)
     });
+    let error = result.as_ref().err().map(|e| e.to_string());
+    crate::director::control::record(name, args, started.elapsed().as_millis() as u64, error.as_deref());
     // `PC_EYE_TRACE=<dosya>`: araç başına süre (hız darboğazlarını ölçmek için).
     if let Ok(path) = std::env::var("PC_EYE_TRACE") {
         let line = json!({

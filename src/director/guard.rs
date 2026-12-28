@@ -52,10 +52,17 @@ fn check_desktop(desktop: &DesktopState, target: Option<&str>, allow_protected: 
         Some(t) => resolve_window_ref(t, &desktop.windows)?,
         None => match &desktop.active_window_address {
             Some(a) => a.clone(),
+            None if crate::director::control::scoped() => {
+                return Err(anyhow!("OUT_OF_SCOPE: odakta pencere yok; kapsamdaki pencereyi `window` ile belirt"));
+            }
             // Odakta pencere yok (boş çalışma alanı): korunacak hedef de yok.
             None => return Ok(None),
         },
     };
+    if crate::director::control::scoped() {
+        let win = desktop.windows.iter().find(|w| w.address == address);
+        crate::director::control::check_class(win.map(|w| w.class.as_str()).unwrap_or_default())?;
+    }
     if allow_protected {
         return Ok(Some(address));
     }
@@ -95,9 +102,17 @@ fn protected_window_at<'a>(
     })
 }
 
+fn protected_top(win: &WindowInfo) -> Result<()> {
+    if win.protected_window {
+        return Err(anyhow!("PROTECTED_WINDOW_REFUSED: en üstteki pencere (`{}`) korumalı", win.class));
+    }
+    Ok(())
+}
+
 /// Odaktaki pencere korumasız olsa da tıklanan (x, y) noktası korumalı bir pencerenin üzerinde olabilir.
 pub fn enforce_point_guard(x: i64, y: i64, allow_protected: bool) -> Result<()> {
-    if allow_protected {
+    let scoped = crate::director::control::scoped();
+    if allow_protected && !scoped {
         return Ok(());
     }
     let desktop = capture_desktop_state()?;
@@ -106,6 +121,30 @@ pub fn enforce_point_guard(x: i64, y: i64, allow_protected: bool) -> Result<()> 
         .iter()
         .map(|m| m.active_workspace_id)
         .collect();
+    if scoped {
+        // Yığın sırası bilinmiyor: noktadaki her görünür pencere kapsamda olmalı, en az biri de bulunmalı.
+        let mut under = desktop.windows.iter().filter(|w| {
+            w.mapped
+                && !w.hidden
+                && active_ws.contains(&w.workspace_id)
+                && (w.x..w.x + w.width).contains(&x)
+                && (w.y..w.y + w.height).contains(&y)
+        });
+        // pc-eye-wm odaklanan pencereyi en üste çıkarır: nokta ondaysa altta kalanlar girdi almaz.
+        if crate::wm_backend::active() {
+            if let Some(top) = under.clone().find(|w| w.focused) {
+                crate::director::control::check_class(&top.class)?;
+                return if allow_protected { Ok(()) } else { protected_top(top) };
+            }
+        }
+        let first = under.next().ok_or_else(|| anyhow!("OUT_OF_SCOPE: ({}, {}) noktasında pencere yok", x, y))?;
+        for w in std::iter::once(first).chain(under) {
+            crate::director::control::check_class(&w.class)?;
+        }
+    }
+    if allow_protected {
+        return Ok(());
+    }
     if let Some(win) = protected_window_at(&desktop.windows, &active_ws, x, y) {
         return Err(anyhow!(
             "PROTECTED_WINDOW_REFUSED: ({}, {}) noktası korumalı pencere (`{}` - `{}`) üzerindedir (AI öz-koruma / şifre yöneticisi). Zorlamak için `--allow-protected` gerekir.",

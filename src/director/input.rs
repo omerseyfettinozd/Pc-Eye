@@ -269,16 +269,30 @@ fn pick_named_element_in(elements: &[UiElement], query: &str, window_title: &str
     let title = crate::eyes::fold(window_title);
     let rank = |e: &UiElement| {
         let name = crate::eyes::fold(&e.name);
-        let name_rank = if name == q { 0 } else if name.contains(&q) { 1 } else { 2 };
+        let name_rank = if name == q { 0 } else { 1 };
         let role_rank = if ACTIONABLE_ROLES.contains(&e.role.as_str()) { 0 } else { 1 };
         let container_rank = match &e.container {
-            Some(c) if !c.is_empty() && title.contains(&c.to_lowercase()) => 0,
+            Some(c) if !c.is_empty() && title.contains(&crate::eyes::fold(c)) => 0,
             None => 1,
             Some(_) => 2,
         };
         (name_rank, role_rank, container_rank, e.mark)
     };
-    elements.iter().min_by_key(|e| rank(e)).cloned()
+    let by_name = elements
+        .iter()
+        .filter(|e| crate::eyes::fold(&e.name).contains(&q))
+        .min_by_key(|e| rank(e))
+        .cloned();
+    if by_name.is_some() {
+        return by_name;
+    }
+    // `inspect_window_ui` role göre de eşler; yalnız tek aday varsa rol eşleşmesi kabul edilir.
+    let q_role = query.to_lowercase();
+    let mut by_role = elements.iter().filter(|e| e.role.to_lowercase() == q_role);
+    match (by_role.next(), by_role.next()) {
+        (Some(only), None) => Some(only.clone()),
+        _ => None,
+    }
 }
 
 /// Ada göre en uygun elemanı seçer: tam eşleşme > içerme, aynı adlılar arasında eylem alabilen rol
@@ -311,7 +325,8 @@ fn verification_region(window_geometry: Option<[i64; 4]>, cx: i64, cy: i64) -> [
     // kutu yetmez: pencere genişliğindeki bir onay kutusunun merkezi sağda, işaret kutucuğu
     // solda kalır ve değişim hiç görülmez. Noktayı içeren pencerenin tamamı doğrulanır.
     if let Ok(desk) = capture_desktop_state() {
-        let active_ws: Vec<i64> = desk.monitors.iter().map(|m| m.active_workspace_id).collect();
+        let active_ws = crate::eyes::compositor::shown_workspaces(&desk.monitors);
+        let special_ws = |id: i64| desk.monitors.iter().any(|m| m.special_workspace_id == Some(id));
         if let Some(w) = desk
             .windows
             .iter()
@@ -324,7 +339,7 @@ fn verification_region(window_geometry: Option<[i64; 4]>, cx: i64, cy: i64) -> [
                     && cy >= w.y
                     && cy < w.y + w.height
             })
-            .min_by_key(|w| (!w.focused, !w.floating, w.width * w.height))
+            .min_by_key(|w| (!special_ws(w.workspace_id), !w.focused, !w.floating, w.width * w.height))
         {
             return [w.x, w.y, w.width, w.height];
         }
@@ -345,6 +360,7 @@ pub fn parse_mouse_button(btn: &str) -> Result<u32> {
 
 /// İmleci Hyprland kompozitörünün kendi `movecursor` komutuyla tam küresel koordinata taşır.
 pub fn move_cursor(x: i64, y: i64) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     enforce_action_guard(None, false)?;
     hypr_dispatch_cmd(&HyprDispatch::CursorMove { x: x, y: y })?;
     Ok(ActionReceipt {
@@ -360,7 +376,8 @@ pub fn move_cursor(x: i64, y: i64) -> Result<ActionReceipt> {
 /// (x, y) noktasındaki görünür pencereyi bulur; odakta değilse odaklar ve `activewindow` eşleşene dek bekler.
 fn focus_window_at(x: i64, y: i64) {
     let Ok(desk) = capture_desktop_state() else { return };
-    let active_ws: Vec<i64> = desk.monitors.iter().map(|m| m.active_workspace_id).collect();
+    let active_ws = crate::eyes::compositor::shown_workspaces(&desk.monitors);
+    let special_ws = |id: i64| desk.monitors.iter().any(|m| m.special_workspace_id == Some(id));
     let target = desk
         .windows
         .iter()
@@ -373,7 +390,7 @@ fn focus_window_at(x: i64, y: i64) {
                 && y >= w.y
                 && y < w.y + w.height
         })
-        .min_by_key(|w| (!w.focused, !w.floating, w.width * w.height));
+        .min_by_key(|w| (!special_ws(w.workspace_id), !w.focused, !w.floating, w.width * w.height));
     if let Some(win) = target {
         focus_and_settle(win);
     }
@@ -418,6 +435,7 @@ pub fn click_at(
     clicks: u32,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     if x.is_some() != y.is_some() {
         return Err(anyhow!("x ve y birlikte verilmeli"));
     }
@@ -483,6 +501,7 @@ pub fn drag_mouse(
     button: &str,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     enforce_action_guard(None, allow_protected)?;
     // Sürüklemenin iki ucu da korumalı pencereye düşmemeli (bırakma hedefi dahil).
     enforce_point_guard(x1, y1, allow_protected)?;
@@ -493,16 +512,19 @@ pub fn drag_mouse(
 
     let mut wl = WaylandVirtualInput::connect()?;
     wl.pointer_button(btn_code, 1)?;
-    thread::sleep(Duration::from_millis(25));
+    thread::sleep(Duration::from_millis(50));
 
-    let steps = 12i64;
+    let steps = drag_steps(x2 - x1, y2 - y1);
     let moved = (1..=steps).try_for_each(|s| -> Result<()> {
         let ix = x1 + (x2 - x1) * s / steps;
         let iy = y1 + (y2 - y1) * s / steps;
         hypr_dispatch_cmd(&HyprDispatch::CursorMove { x: ix, y: iy })?;
-        thread::sleep(Duration::from_millis(12));
+        thread::sleep(Duration::from_millis(10));
         Ok(())
     });
+    if moved.is_ok() {
+        thread::sleep(Duration::from_millis(50));
+    }
     // Sürükleme yarıda kalsa da düğme bırakılır; yoksa fare basılı kalırdı.
     wl.pointer_button(btn_code, 0)?;
     moved?;
@@ -524,6 +546,7 @@ pub fn scroll_wheel(
     dy: i32,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     if x.is_some() != y.is_some() {
         return Err(anyhow!("x ve y birlikte verilmeli"));
     }
@@ -641,6 +664,7 @@ pub fn click_ui_element_n(
     allow_protected: bool,
     clicks: u32,
 ) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     let spans = Spans::new();
     enforce_action_guard(window_addr, allow_protected)?;
     spans.mark("guard");
@@ -662,7 +686,69 @@ pub fn click_ui_element_n(
     let (matched, window_geometry): (UiElement, Option<[i64; 4]>) = if let Some(m_id) = mark_id {
         let marks = if recalibrated { Vec::new() } else { load_persisted_marks_for(window_addr) };
         if let Some(found) = marks.into_iter().find(|e| e.mark == m_id) {
-            (found, None)
+            if !found.dbus_service.is_empty() {
+                let live = crate::eyes::ui_atspi::atspi_element_now(
+                    &found.dbus_service,
+                    &found.dbus_path,
+                )
+                .ok_or_else(|| {
+                    anyhow!("STALE_MARK: mark #{} artık ekranda yok; yeniden snapshot al", m_id)
+                })?;
+                if live.role != found.role || !same_label(&found.name, &live.name) {
+                    return Err(anyhow!(
+                        "STALE_MARK: mark #{} artık `{}` değil `{}`; yeniden snapshot al",
+                        m_id,
+                        found.name,
+                        live.name
+                    ));
+                }
+                let is_offscreen = found.states.iter().any(|s| s == "offscreen");
+                let need_reread = match (live.extents, is_offscreen) {
+                    (Some([ex, ey, ew, eh]), offscreen) => {
+                        if ew <= 2 || eh <= 2 {
+                            !offscreen
+                        } else if let Some((addr, geom)) = window_addr_geometry(window_addr) {
+                            let (ox, oy) =
+                                crate::eyes::calibrate::current_offset(&addr, geom).unwrap_or((0, 0));
+                            let [sx, sy, sw, sh] = found.screen_bounds;
+                            let nx = geom[0] + ox + ex;
+                            let ny = geom[1] + oy + ey;
+                            (nx - sx).abs() > 2
+                                || (ny - sy).abs() > 2
+                                || (ew - sw).abs() > 2
+                                || (eh - sh).abs() > 2
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                };
+                if need_reread {
+                    // Adla süzülür: kalabalık sayfada sınıra takılan eleman "yok" sanılmasın.
+                    let label = if live.name.trim().is_empty() { &found.name } else { &live.name };
+                    let label: String = label.trim().chars().take(60).collect();
+                    let by_name = Some(label.as_str()).filter(|n| !n.trim().is_empty());
+                    let ui = inspect_window_ui(window_addr, by_name, 200)?;
+                    let geom = ui.window_geometry;
+                    let fresh = ui
+                        .elements
+                        .into_iter()
+                        .find(|e| {
+                            e.dbus_path == found.dbus_path && e.dbus_service == found.dbus_service
+                        })
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "STALE_MARK: mark #{} artık ekranda yok; yeniden snapshot al",
+                                m_id
+                            )
+                        })?;
+                    (fresh, Some(geom))
+                } else {
+                    (found, None)
+                }
+            } else {
+                (found, None)
+            }
         } else {
             let ui = inspect_window_ui(window_addr, None, 80)?;
             let geom = ui.window_geometry;
@@ -807,7 +893,23 @@ pub fn click_ui_element_n(
         // İmleç ışınlaması istemciye hareket olayı vermez: önceki görevin tıkladığı yerde açılan
         // pencerede düğme üzerine gelme vurgusu tıklamanın düğme olayıyla kalkıyor (~1000 piksel)
         // ve ıskalanan tıklama "değişti" görünüyordu. Gerçek bir hareket "önce" karesinden önce.
-        let _ = WaylandVirtualInput::connect().and_then(|mut wl| wl.pointer_nudge());
+        let nudge_dx = capture_desktop_state().map_or(1, |d| {
+            let rects: Vec<[i64; 4]> = d
+                .monitors
+                .iter()
+                .map(|m| {
+                    let s = if m.scale > 0.0 { m.scale as f64 } else { 1.0 };
+                    [
+                        m.x,
+                        m.y,
+                        (m.width as f64 / s).round() as i64,
+                        (m.height as f64 / s).round() as i64,
+                    ]
+                })
+                .collect();
+            nudge_direction(&rects, cx, cy)
+        });
+        let _ = WaylandVirtualInput::connect().and_then(|mut wl| wl.pointer_nudge(nudge_dx));
         thread::sleep(Duration::from_millis(30));
     }
     // Üzerine gelme vurgusu gibi tepkiler bitene kadar bekle; son kare "önce" karesidir.
@@ -822,10 +924,9 @@ pub fn click_ui_element_n(
     let (receipt, verification) = with_verification_from(region, before, || {
         crate::director::cancel::check()?;
         if use_dbus {
-            if let Ok(true) = crate::eyes::ui_atspi::atspi_invoke_do_action(
+            if let Ok(true) = crate::eyes::ui_atspi::atspi_click(
                 &matched.dbus_service,
                 &matched.dbus_path,
-                0,
             ) {
                 return Ok(ActionReceipt {
                     ok: true,
@@ -833,12 +934,14 @@ pub fn click_ui_element_n(
                     target: target.clone(),
                     coordinates: Some([cx, cy]),
                     details: format!(
-                        "UI elemanı `{}` [mark={}] fare hareket ettirilmeden doğrudan D-Bus DoAction(0) ile tetiklendi",
+                        "UI elemanı `{}` [mark={}] fare hareket ettirilmeden doğrudan D-Bus DoAction ile tetiklendi",
                         matched.name, matched.mark
                     ),
                     verification: None,
                 });
             }
+            // D-Bus yolu pencereyi öne almamıştı; işaretçi tıklaması üstteki pencereye gitmesin.
+            raise_target(window_addr);
         }
 
         click_at(Some(cx), Some(cy), button, clicks.max(1), allow_protected)?;
@@ -958,12 +1061,13 @@ impl ClickSettle {
 /// Noktayı içeren görünür pencere (adres, geometri).
 fn window_containing(x: i64, y: i64) -> Option<(String, [i64; 4])> {
     let desk = capture_desktop_state().ok()?;
-    let active_ws: Vec<i64> = desk.monitors.iter().map(|m| m.active_workspace_id).collect();
+    let active_ws = crate::eyes::compositor::shown_workspaces(&desk.monitors);
+    let special_ws = |id: i64| desk.monitors.iter().any(|m| m.special_workspace_id == Some(id));
     desk.windows
         .iter()
         .filter(|w| w.mapped && !w.hidden && active_ws.contains(&w.workspace_id))
         .filter(|w| x >= w.x && x < w.x + w.width && y >= w.y && y < w.y + w.height)
-        .min_by_key(|w| w.width * w.height)
+        .min_by_key(|w| (!special_ws(w.workspace_id), w.width * w.height))
         .map(|w| (w.address.clone(), [w.x, w.y, w.width, w.height]))
 }
 
@@ -973,6 +1077,7 @@ pub fn type_text(
     window_addr: Option<&str>,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     let target = focus_for_keyboard(window_addr, allow_protected)?;
 
     // Klavye önce (uygulama gerçek düzenleme olayı görür: Qt'de arama `textEdited` ile başlar, AT-SPI
@@ -1002,17 +1107,18 @@ pub fn type_text(
 
     // Alan aranırken (~50 ms) odak kaymış olabilir: ilk tuştan hemen önce bir daha bakılır.
     verify_keyboard_target(target.as_deref(), allow_protected)?;
+    let before_chunk = || verify_keyboard_target(target.as_deref(), allow_protected);
     let mut path = "wayland";
     if active_window_is_xwayland() {
         match X11Keyboard::connect().and_then(|kb| kb.type_text(text)) {
             Ok(()) => path = "x11-xtest",
             Err(e) => {
                 eprintln!("pc-eye: X11 yazma yolu başarısız ({e:#}); Wayland sanal klavyesine düşülüyor");
-                WaylandVirtualInput::connect()?.type_unicode_string(text)?;
+                WaylandVirtualInput::connect()?.type_unicode_string(text, &before_chunk)?;
             }
         }
     } else {
-        WaylandVirtualInput::connect()?.type_unicode_string(text)?;
+        WaylandVirtualInput::connect()?.type_unicode_string(text, &before_chunk)?;
     }
 
     let mut repaired = false;
@@ -1118,6 +1224,7 @@ pub fn press_key_combo(
     window_addr: Option<&str>,
     allow_protected: bool,
 ) -> Result<ActionReceipt> {
+    let _input = crate::director::input_lock::acquire()?;
     let presses = key_sequence(combo)?;
     let target = focus_for_keyboard(window_addr, allow_protected)?;
     for (i, press) in presses.iter().enumerate() {
@@ -1142,6 +1249,143 @@ pub fn press_key_combo(
         details: format!("Tuş kombinasyonu gönderildi: {}", combo),
         verification: None,
     })
+}
+
+fn norm_label(s: &str) -> String {
+    crate::eyes::fold(s)
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_ascii_digit())
+        .collect()
+}
+
+/// Boşluk/rakam farkını ve 200 karakterlik kesilmeyi tolere eder; boş ad karşılaştırılmaz.
+fn same_label(a: &str, b: &str) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return true;
+    }
+    let na = norm_label(a);
+    let nb = norm_label(b);
+    if na.is_empty() || nb.is_empty() {
+        return na == nb;
+    }
+    // Önek eşleşmesi yalnız kesilmiş adda: "Sil" ile "Silme" aynı düğme değildir.
+    let cut = |s: &str| s.chars().count() >= 200;
+    na == nb || (cut(a) && nb.starts_with(&na)) || (cut(b) && na.starts_with(&nb))
+}
+
+/// Sağ kenarda +1 monitör dışına kırpılıp dönüşteki -1 imleci kaydırmasın diye yön seçer.
+fn nudge_direction(rects: &[[i64; 4]], x: i64, y: i64) -> i32 {
+    let inside = |px: i64, py: i64| {
+        rects.iter().any(|r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3])
+    };
+    if !inside(x + 1, y) && inside(x - 1, y) {
+        -1
+    } else {
+        1
+    }
+}
+
+fn drag_steps(dx: i64, dy: i64) -> i64 {
+    let dist = ((dx as f64).hypot(dy as f64) / 10.0).ceil() as i64;
+    dist.clamp(21, 100)
+}
+
+#[cfg(test)]
+mod rakip_dersleri_tests {
+    use super::*;
+
+    fn ui_el(mark: usize, role: &str, name: &str, container: Option<&str>) -> UiElement {
+        UiElement {
+            mark,
+            role: role.to_string(),
+            name: name.to_string(),
+            description: None,
+            value: None,
+            states: Vec::new(),
+            actions: Vec::new(),
+            rel_bounds: [0, 0, 100, 30],
+            screen_bounds: [0, 0, 100, 30],
+            click_point: [50, 15],
+            dbus_service: String::new(),
+            dbus_path: String::new(),
+            container: container.map(String::from),
+        }
+    }
+
+    #[test]
+    fn pick_named_element_in_strict_name_and_unique_role() {
+        let items = vec![
+            ui_el(1, "push button", "Kaydet", None),
+            ui_el(2, "spin button", "Miktar", None),
+        ];
+        assert!(pick_named_element_in(&items, "olmayan", "Pencere").is_none());
+        assert_eq!(
+            pick_named_element_in(&items, "Spin Button", "Pencere").map(|e| e.mark),
+            Some(2)
+        );
+        let dup_role = vec![
+            ui_el(1, "push button", "Tamam", None),
+            ui_el(2, "push button", "İptal", None),
+        ];
+        assert!(pick_named_element_in(&dup_role, "push button", "Pencere").is_none());
+
+        let name_vs_role = vec![
+            ui_el(1, "label", "entry ipucu", None),
+            ui_el(2, "entry", "Kullanıcı", None),
+        ];
+        assert_eq!(
+            pick_named_element_in(&name_vs_role, "entry", "Pencere").map(|e| e.mark),
+            Some(1)
+        );
+
+        let same_name = vec![
+            ui_el(1, "list item", "Belgeler", Some("Yerler")),
+            ui_el(2, "list item", "Belgeler", Some("İçerik")),
+        ];
+        assert_eq!(
+            pick_named_element_in(&same_name, "belgeler", "içerik - Dolphin").map(|e| e.mark),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn nudge_direction_handles_edges_and_adjacent_monitors() {
+        let single = [[0, 0, 1920, 1080]];
+        assert_eq!(nudge_direction(&single, 1919, 500), -1);
+        assert_eq!(nudge_direction(&single, 1918, 500), 1);
+        assert_eq!(nudge_direction(&single, 0, 500), 1);
+        assert_eq!(nudge_direction(&[], 1919, 500), 1);
+
+        let dual = [[0, 0, 1920, 1080], [1920, 0, 1920, 1080]];
+        assert_eq!(nudge_direction(&dual, 1919, 500), 1);
+        assert_eq!(nudge_direction(&dual, 3839, 500), -1);
+    }
+
+    #[test]
+    fn same_label_rules() {
+        assert!(same_label("İptal", "iptal"));
+        assert!(same_label("5 okunmamış", "12 okunmamış"));
+        assert!(same_label("", "Kaydet"));
+        assert!(same_label("Kaydet", ""));
+        let long = "a".repeat(220);
+        assert!(same_label(&long[..200], &long));
+        assert!(same_label(&long, &long[..200]));
+        assert!(!same_label("Kaydet", "İptal"));
+        assert!(!same_label("Sil", "Silme"));
+        assert!(!same_label("12", "Kaydet"));
+        assert!(same_label("12", "34"));
+    }
+
+    #[test]
+    fn drag_steps_bounds_and_rounding() {
+        assert_eq!(drag_steps(0, 0), 21);
+        assert_eq!(drag_steps(100, 0), 21);
+        assert_eq!(drag_steps(210, 0), 21);
+        assert_eq!(drag_steps(211, 0), 22);
+        assert_eq!(drag_steps(300, 400), 50);
+        assert_eq!(drag_steps(-300, -400), 50);
+        assert_eq!(drag_steps(2000, 2000), 100);
+    }
 }
 
 // ============================================================================
@@ -1307,17 +1551,17 @@ impl WaylandVirtualInput {
 
     /// Gerçek bir göreli hareket (+1 piksel, geri): istemci imlecin yerini ancak bir hareket olayıyla
     /// öğrenir; kompozitörün imleç ışınlaması (`CursorMove`) olay üretmiyor.
-    fn pointer_nudge(&mut self) -> Result<()> {
+    fn pointer_nudge(&mut self, dx: i32) -> Result<()> {
         // wm imleç taşımasında hareket olayını zaten hedef yüzeye verir.
         if self.wm {
             return Ok(());
         }
         let mut pkt = Vec::new();
-        let one = 256u32; // wl_fixed 1.0
+        let step = dx.saturating_mul(256); // wl_fixed
         // zwlr_virtual_pointer_v1.motion (opcode 0): time, dx, dy
-        write_wl_msg(&mut pkt, self.ptr_id, 0, &[wl_time_ms(), one, 0]);
+        write_wl_msg(&mut pkt, self.ptr_id, 0, &[wl_time_ms(), step as u32, 0]);
         write_wl_msg(&mut pkt, self.ptr_id, 4, &[]);
-        write_wl_msg(&mut pkt, self.ptr_id, 0, &[wl_time_ms(), (-256i32) as u32, 0]);
+        write_wl_msg(&mut pkt, self.ptr_id, 0, &[wl_time_ms(), (-step) as u32, 0]);
         write_wl_msg(&mut pkt, self.ptr_id, 4, &[]);
         self.stream.write_all(&pkt)?;
         self.flush_sync()
@@ -1345,7 +1589,11 @@ impl WaylandVirtualInput {
         self.flush_sync()
     }
 
-    fn type_unicode_string(&mut self, text: &str) -> Result<()> {
+    fn type_unicode_string(
+        &mut self,
+        text: &str,
+        before_chunk: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
         if text.is_empty() {
             return Ok(());
         }
@@ -1359,6 +1607,10 @@ impl WaylandVirtualInput {
         let mut start = 0;
         while start < chars.len() {
             crate::director::cancel::check()?;
+            if start > 0 {
+                before_chunk()
+                    .with_context(|| format!("{}/{} karakter yazıldı", start, chars.len()))?;
+            }
             let mut unique_chars: Vec<char> = Vec::new();
             let mut end = start;
             while end < chars.len() {

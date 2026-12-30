@@ -1040,6 +1040,7 @@ mod tests {
                     scale: 1.0,
                     active_workspace_id: 1,
                     active_workspace_name: "1".into(),
+                    special_workspace_id: None,
                     focused: false,
                 },
                 MonitorInfo {
@@ -1052,6 +1053,7 @@ mod tests {
                     scale: 2.0,
                     active_workspace_id: 2,
                     active_workspace_name: "2".into(),
+                    special_workspace_id: None,
                     focused: true,
                 },
             ],

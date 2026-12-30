@@ -170,6 +170,23 @@ pub async fn do_action(conn: &Connection, service: &str, path: &str, index: i32)
     call(conn, service, path, "org.a11y.atspi.Action", "DoAction", &(index,)).await
 }
 
+/// Eylem arayüzündeki en fazla 10 eylemin adını indeks sırasıyla okur.
+pub async fn action_names(conn: &Connection, service: &str, path: &str) -> Vec<String> {
+    let count = property(conn, service, path, "org.a11y.atspi.Action", "NActions")
+        .await
+        .and_then(|v| i32::try_from(v).ok())
+        .unwrap_or(0)
+        .clamp(0, 10);
+    let mut names = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let name: String = call(conn, service, path, "org.a11y.atspi.Action", "GetName", &(i,))
+            .await
+            .unwrap_or_default();
+        names.push(name);
+    }
+    names
+}
+
 /// Elemanı görünür alana kaydırır (`Component.ScrollTo`, 6 = ANYWHERE).
 pub async fn scroll_to(conn: &Connection, service: &str, path: &str) -> bool {
     call::<_, bool>(conn, service, path, COMPONENT, "ScrollTo", &(6u32,)).await.unwrap_or(false)

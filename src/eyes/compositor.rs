@@ -93,9 +93,10 @@ pub fn hypr_request_raw(command: &str) -> Result<String> {
     stream.write_all(command.as_bytes())?;
     stream.shutdown(std::net::Shutdown::Write)?;
 
-    let mut response = String::new();
-    stream.read_to_string(&mut response)?;
-    Ok(response)
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes)?;
+    // Bozuk UTF-8 içeren tek bir pencere başlığı bütün IPC okumasını düşürmesin.
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Çalışma alanı nesnesinin (`activeWorkspace`, istemcinin `workspace`'i, `workspaces` öğesi) id'si.
@@ -135,6 +136,40 @@ pub fn hypr_query_json(endpoint: &str) -> Result<Value> {
     Ok(val)
 }
 
+fn parse_batch(raw: &str, expected: usize) -> Result<Vec<Value>> {
+    let mut values = Vec::with_capacity(expected);
+    for item in serde_json::Deserializer::from_str(raw).into_iter::<Value>() {
+        values.push(item.context("Hyprland batch JSON ayrıştırma hatası")?);
+    }
+    if values.len() != expected {
+        return Err(anyhow!(
+            "Hyprland batch yanıt sayısı uyuşmadı: beklenen {}, gelen {}",
+            expected,
+            values.len()
+        ));
+    }
+    Ok(values)
+}
+
+fn hypr_batch_json(endpoints: &[&str]) -> Result<Vec<Value>> {
+    if endpoints.is_empty() {
+        return Ok(Vec::new());
+    }
+    if crate::wm_backend::active() {
+        return endpoints.iter().map(|e| hypr_query_json(e)).collect();
+    }
+    let cmd = format!(
+        "[[BATCH]]{}",
+        endpoints
+            .iter()
+            .map(|e| format!("j/{}", e.trim_start_matches("j/")))
+            .collect::<Vec<_>>()
+            .join(" ; ")
+    );
+    let raw = hypr_request_raw(&cmd)?;
+    parse_batch(&raw, endpoints.len())
+}
+
 /// Hyprland `dispatch` komutunu ham metinle gönderir. Yanıt yalnızca `ok` ise başarıdır;
 /// `error:`/`warning:` gibi her şey (Lua tarafı pencere bulunamadı uyarıları dahil) hata sayılır.
 pub fn hypr_dispatch(args: &str) -> Result<String> {
@@ -170,6 +205,8 @@ pub enum HyprDispatch {
     ResizeExact { coords: String, window: Option<String> },
     /// Komutu Hyprland üzerinden başlatır; pencere odak çalmadan verilen çalışma alanında açılır.
     ExecSilent { command: String, workspace: String },
+    SetProp { address: String, prop: &'static str, value: &'static str },
+    TagWindow { address: String, tag: &'static str },
 }
 
 fn lua_str(s: &str) -> String {
@@ -241,6 +278,17 @@ impl HyprDispatch {
                 lua_str(command),
                 lua_str(&format!("{} silent", workspace))
             ),
+            Self::SetProp { address, prop, value } => format!(
+                "hl.dsp.window.set_prop({{window={}, prop={}, value={}}})",
+                win(address),
+                lua_str(prop),
+                lua_str(value)
+            ),
+            Self::TagWindow { address, tag } => format!(
+                "hl.dsp.window.tag({{tag={}, window={}}})",
+                lua_str(tag),
+                win(address)
+            ),
         }
     }
 
@@ -275,6 +323,12 @@ impl HyprDispatch {
                 format!("resizewindowpixel exact {},address:{}", coords, a)
             }
             Self::ExecSilent { command, workspace } => format!("exec [workspace {} silent] {}", workspace, command),
+            Self::SetProp { address, prop, value } => {
+                format!("setprop address:{} {} {}", address, prop, value)
+            }
+            Self::TagWindow { address, tag } => {
+                format!("tagwindow {} address:{}", tag, address)
+            }
         }
     }
 }
@@ -286,6 +340,10 @@ static DISPATCH_MODE: AtomicU8 = AtomicU8::new(0);
 /// Başarılı sözdizimi sonraki çağrılar için hatırlanır. Her iki yol da başarısızsa ilk hata döner.
 pub fn hypr_dispatch_cmd(d: &HyprDispatch) -> Result<String> {
     crate::director::cancel::check()?;
+    dispatch_any(d)
+}
+
+fn dispatch_any(d: &HyprDispatch) -> Result<String> {
     let attempts: [(u8, String); 2] = if DISPATCH_MODE.load(Ordering::Relaxed) == 2 {
         [(2, d.legacy()), (1, d.lua())]
     } else {
@@ -308,7 +366,61 @@ pub fn hypr_dispatch_cmd(d: &HyprDispatch) -> Result<String> {
             }
         }
     }
-    Err(first_err.unwrap())
+    Err(first_err.unwrap_or_else(|| anyhow!("Hyprland dispatch hatası")))
+}
+
+/// Monitörlerde o an görünür olan çalışma alanları (etkin + açık özel/scratchpad alanlar).
+pub fn shown_workspaces(monitors: &[MonitorInfo]) -> Vec<i64> {
+    let mut out = Vec::with_capacity(monitors.len() * 2);
+    for m in monitors {
+        out.push(m.active_workspace_id);
+        if let Some(sp) = m.special_workspace_id {
+            out.push(sp);
+        }
+    }
+    out
+}
+
+/// Hyprland görünmeyen çalışma alanındaki pencereye kare göndermez; a11y ağacı bayat kalır.
+/// Salt okunur kipte, wm_backend etkinse, eşlenmemiş/görünür veya zaten işlenmişse false döner.
+pub fn keep_hidden_window_fresh(win: &WindowInfo, monitors: &[MonitorInfo]) -> bool {
+    if crate::director::control::read_only()
+        || crate::wm_backend::active()
+        || !win.mapped
+        || win.protected_window
+        || shown_workspaces(monitors).contains(&win.workspace_id)
+    {
+        return false;
+    }
+    static FRESH_WINDOWS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    let mut seen = FRESH_WINDOWS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // Kapanan pencerenin adresi yeniden kullanılabilir; pid de anahtara girer.
+    let key = format!("{}:{}", win.address, win.pid);
+    if seen.contains(&key) {
+        return false;
+    }
+    let prop = HyprDispatch::SetProp {
+        address: win.address.clone(),
+        prop: "render_unfocused",
+        value: "1",
+    };
+    if dispatch_any(&prop).is_err() {
+        return false;
+    }
+    // Etiket değişimi Hyprland'e kuralları yeniden okutur; özellik tek başına kareleri başlatmaz.
+    let tag = HyprDispatch::TagWindow {
+        address: win.address.clone(),
+        tag: "+pc-eye-fresh",
+    };
+    if dispatch_any(&tag).is_err() {
+        return false;
+    }
+    seen.insert(key);
+    true
 }
 
 pub fn is_auth_surface(text: &str) -> bool {
@@ -488,15 +600,57 @@ pub fn format_modmask_combo(modmask: u32, key: &str) -> String {
     parts.join("+")
 }
 
+fn special_workspace_id_of(ws: Option<&Value>) -> Option<i64> {
+    let w = ws?;
+    let name = w.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    if name.is_empty() {
+        None
+    } else {
+        Some(workspace_id_of(Some(w), 0))
+    }
+}
+
 /// Göz 1: Tüm masaüstü, monitör, çalışma alanı, pencere ve katman durumunu tek seferde toplar.
 pub fn capture_desktop_state() -> Result<DesktopState> {
     let ts = now_ms();
 
-    let cursor_val = hypr_query_json("cursorpos").unwrap_or(Value::Null);
+    // Altı sorgu tek batch'ten okunur; okuma sırasında odak değişse de liste ve aktif pencere çelişmez.
+    let batch = hypr_batch_json(&[
+        "cursorpos",
+        "activewindow",
+        "monitors",
+        "workspaces",
+        "clients",
+        "layers",
+    ])
+    .ok();
+    let (cursor_val, active_val, monitors_val, workspaces_val, clients_val, layers_val) =
+        match batch {
+            Some(v) if v.len() == 6 => {
+                let mut it = v.into_iter();
+                (
+                    it.next().unwrap_or(Value::Null),
+                    it.next().unwrap_or(Value::Null),
+                    it.next().unwrap_or(Value::Null),
+                    it.next().unwrap_or(Value::Array(vec![])),
+                    it.next().unwrap_or(Value::Null),
+                    it.next().unwrap_or(Value::Null),
+                )
+            }
+            _ => (
+                hypr_query_json("cursorpos").unwrap_or(Value::Null),
+                hypr_query_json("activewindow").unwrap_or(Value::Null),
+                // Kompozitör sorgusu başarısız olursa hatayı yutma: guard boş liste görüp masaüstünü
+                // "boş" sanarak girdi enjeksiyonuna izin veriyordu (kapalı-başarısız olmalı).
+                hypr_query_json("monitors")?,
+                hypr_query_json("workspaces").unwrap_or(Value::Array(vec![])),
+                // Pencere listesi alınamazsa hatayı yay; boş liste guard'ı yanlış karara itiyordu.
+                hypr_query_json("clients")?,
+                hypr_query_json("layers").unwrap_or(Value::Null),
+            ),
+        };
     let cursor_x = cursor_val.get("x").and_then(|v| v.as_i64()).unwrap_or(0);
     let cursor_y = cursor_val.get("y").and_then(|v| v.as_i64()).unwrap_or(0);
-
-    let active_val = hypr_query_json("activewindow").unwrap_or(Value::Null);
     let active_window_address = active_val
         .get("address")
         .and_then(|v| v.as_str())
@@ -518,9 +672,6 @@ pub fn capture_desktop_state() -> Result<DesktopState> {
         .filter(|&p| p > 0)
         .map(|p| p as i32);
 
-    // Kompozitör sorgusu başarısız olursa hatayı yutma: guard boş liste görüp masaüstünü
-    // "boş" sanarak girdi enjeksiyonuna izin veriyordu (kapalı-başarısız olmalı).
-    let monitors_val = hypr_query_json("monitors")?;
     let mut monitors = Vec::new();
     if let Some(arr) = monitors_val.as_array() {
         for m in arr {
@@ -543,12 +694,12 @@ pub fn capture_desktop_state() -> Result<DesktopState> {
                     .and_then(|v| v.as_str())
                     .unwrap_or("1")
                     .to_string(),
+                special_workspace_id: special_workspace_id_of(m.get("specialWorkspace")),
                 focused: m.get("focused").and_then(|v| v.as_bool()).unwrap_or(false),
             });
         }
     }
 
-    let workspaces_val = hypr_query_json("workspaces").unwrap_or(Value::Array(vec![]));
     let mut workspaces = Vec::new();
     if let Some(arr) = workspaces_val.as_array() {
         for w in arr {
@@ -584,8 +735,6 @@ pub fn capture_desktop_state() -> Result<DesktopState> {
     }
     workspaces.sort_by_key(|w| w.id);
 
-    // Pencere listesi alınamazsa hatayı yay; boş liste guard'ı yanlış karara itiyordu.
-    let clients_val = hypr_query_json("clients")?;
     let mut windows = Vec::new();
     let mut auth_guard_tripped = false;
     let mut auth_guard_reason = None;
@@ -668,7 +817,6 @@ pub fn capture_desktop_state() -> Result<DesktopState> {
         }
     }
 
-    let layers_val = hypr_query_json("layers").unwrap_or(Value::Null);
     let mut layers = Vec::new();
     if let Some(mon_map) = layers_val.as_object() {
         for (mon_name, mon_obj) in mon_map {
@@ -829,6 +977,66 @@ mod dispatch_tests {
         assert_ne!(a, workspace_id_of(Some(&json!({"name": "pceye-other"})), 0));
         assert_eq!(workspace_id_of(None, 7), 7);
         assert_eq!(workspace_id_of(Some(&json!({})), 7), 7);
+    }
+
+    #[test]
+    fn set_prop_and_tag_window_syntax() {
+        let p = HyprDispatch::SetProp {
+            address: "0xab".into(),
+            prop: "render_unfocused",
+            value: "1",
+        };
+        assert_eq!(
+            p.lua(),
+            "hl.dsp.window.set_prop({window=\"address:0xab\", prop=\"render_unfocused\", value=\"1\"})"
+        );
+        assert_eq!(p.legacy(), "setprop address:0xab render_unfocused 1");
+        assert!(p.legacy_equivalent());
+        let t = HyprDispatch::TagWindow { address: "0xab".into(), tag: "+pc-eye-fresh" };
+        assert_eq!(t.lua(), "hl.dsp.window.tag({tag=\"+pc-eye-fresh\", window=\"address:0xab\"})");
+        assert_eq!(t.legacy(), "tagwindow +pc-eye-fresh address:0xab");
+        assert!(t.legacy_equivalent());
+    }
+
+    #[test]
+    fn shown_workspaces_and_special_parsing() {
+        use serde_json::json;
+        assert_eq!(special_workspace_id_of(None), None);
+        assert_eq!(special_workspace_id_of(Some(&json!({}))), None);
+        assert_eq!(special_workspace_id_of(Some(&json!({"id": 0, "name": ""}))), None);
+        assert_eq!(
+            special_workspace_id_of(Some(&json!({"id": -98, "name": "special:magic"}))),
+            Some(-98)
+        );
+        let named = special_workspace_id_of(Some(&json!({"name": "special:scratch"})));
+        assert!(named.is_some_and(|id| id < -999));
+
+        let mon = |active: i64, special: Option<i64>| MonitorInfo {
+            id: 0,
+            name: "DP-1".into(),
+            width: 1920,
+            height: 1080,
+            x: 0,
+            y: 0,
+            scale: 1.0,
+            active_workspace_id: active,
+            active_workspace_name: active.to_string(),
+            special_workspace_id: special,
+            focused: false,
+        };
+        assert_eq!(shown_workspaces(&[mon(1, None), mon(2, Some(-98))]), vec![1, 2, -98]);
+    }
+
+    #[test]
+    fn parse_batch_valid_and_invalid() {
+        let ok = parse_batch("{\"x\":1}\n\n\n[2,3]{\"a\":\"b\"}", 3).unwrap();
+        assert_eq!(ok.len(), 3);
+        assert_eq!(ok[0]["x"], 1);
+        assert_eq!(ok[1][1], 3);
+        assert_eq!(ok[2]["a"], "b");
+        assert!(parse_batch("{\"x\":1}", 2).is_err());
+        assert!(parse_batch("{\"x\":1}{\"y\":2}", 1).is_err());
+        assert!(parse_batch("{\"x\":}", 1).is_err());
     }
 }
 

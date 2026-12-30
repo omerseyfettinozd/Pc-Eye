@@ -14,7 +14,18 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-const STATE_KEEP: &[&str] = &["checked", "focused", "editable", "selected", "expanded", "pressed", "offscreen"];
+const STATE_KEEP: &[&str] = &[
+    "checked",
+    "focused",
+    "editable",
+    "selected",
+    "expanded",
+    "pressed",
+    "offscreen",
+    "busy",
+    "indeterminate",
+    "invalid_entry",
+];
 const MAX_EVENTS: usize = 10;
 const MAX_TERMINAL_LINES: usize = 30;
 
@@ -38,8 +49,14 @@ fn compact_element(e: &UiElement) -> Value {
     if let Some(c) = &e.container {
         obj["in"] = json!(truncate(c, 40));
     }
-    if let Some(v) = e.value.as_ref().filter(|v| !v.is_empty() && !v.starts_with("conf:")) {
-        obj["value"] = json!(truncate(v, 120));
+    if let Some(v) = e.value.as_ref().filter(|v| !v.starts_with("conf:")) {
+        // Web/GTK gömülü nesne yer tutucularını (U+FFFC) ve salt okunur yinelenen adı ele.
+        let cleaned = v.replace('\u{fffc}', "");
+        let cleaned = cleaned.trim();
+        let is_editable = e.states.iter().any(|s| s == "editable");
+        if !cleaned.is_empty() && (is_editable || cleaned != e.name.trim()) {
+            obj["value"] = json!(truncate(cleaned, 120));
+        }
     }
     // OCR güveni karar bilgisidir: düşükse ajan görüntüyle doğrular (0/O, 9/O karışıklıkları).
     // Snapshot'ın ilk sürümü bunu atınca ajan %95'e düştü.
@@ -47,13 +64,44 @@ fn compact_element(e: &UiElement) -> Value {
         if let Some(c) = ocr_conf(e) {
             obj["conf"] = json!(c.round() as i64);
         }
+    } else if let Some(d) = e.description.as_deref().map(str::trim) {
+        if !d.is_empty() && d != e.name.trim() && !e.name.contains(d) {
+            obj["desc"] = json!(truncate(d, 80));
+        }
     }
-    let states: Vec<&str> = e
+    let mut states: Vec<&str> = e
         .states
         .iter()
         .map(String::as_str)
         .filter(|s| STATE_KEEP.contains(s))
         .collect();
+    // AT-SPI devre dışı denetimi sensitive/enabled yokluğuyla bildirir;
+    // aksi halde ajan devre dışı düğmeye boşuna tıklar.
+    let interactive_role = matches!(
+        e.role.as_str(),
+        "push button"
+            | "button"
+            | "toggle button"
+            | "check box"
+            | "radio button"
+            | "switch"
+            | "combo box"
+            | "menu item"
+            | "entry"
+            | "text box"
+            | "spin button"
+            | "slider"
+            | "page tab"
+    );
+    if interactive_role
+        && !e.dbus_service.is_empty()
+        && !e.states.is_empty()
+        && !e.states.iter().any(|s| {
+            matches!(s.as_str(), "sensitive" | "enabled" | "editable" | "focused" | "pressed" | "expanded")
+        })
+    {
+        states.push("disabled");
+    }
     if !states.is_empty() {
         obj["states"] = json!(states);
     }
@@ -376,10 +424,96 @@ mod tests {
             rel_bounds: [0, 0, 10, 10],
             screen_bounds: [100, 100, 10, 10],
             click_point: [105, 105],
-            dbus_service: ":1.42".to_string(),
+            dbus_service: String::new(),
             dbus_path: "/org/a11y/atspi/accessible/7".to_string(),
             container: None,
         }
+    }
+
+    #[test]
+    fn compact_element_keeps_busy_indeterminate_invalid_entry() {
+        let v = compact_element(&el(
+            1,
+            "entry",
+            "E-posta",
+            &["showing", "busy", "indeterminate", "invalid_entry"],
+        ));
+        assert_eq!(v["states"], json!(["busy", "indeterminate", "invalid_entry"]));
+    }
+
+    #[test]
+    fn compact_element_marks_disabled_interactive_controls() {
+        let mut disabled = el(1, "push button", "Gönder", &["visible", "showing"]);
+        disabled.dbus_service = ":1.42".to_string();
+        assert_eq!(compact_element(&disabled)["states"], json!(["disabled"]));
+
+        let mut sensitive = el(2, "push button", "Gönder", &["visible", "sensitive"]);
+        sensitive.dbus_service = ":1.42".to_string();
+        assert!(compact_element(&sensitive).get("states").is_none());
+
+        let mut enabled = el(3, "page tab", "Ayarlar", &["enabled"]);
+        enabled.dbus_service = ":1.42".to_string();
+        assert!(compact_element(&enabled).get("states").is_none());
+
+        let no_dbus = el(4, "push button", "Gönder", &["visible"]);
+        assert!(compact_element(&no_dbus).get("states").is_none());
+
+        let mut no_states = el(5, "push button", "Gönder", &[]);
+        no_states.dbus_service = ":1.42".to_string();
+        assert!(compact_element(&no_states).get("states").is_none());
+
+        let mut non_interactive = el(6, "label", "Durum", &["visible"]);
+        non_interactive.dbus_service = ":1.42".to_string();
+        assert!(compact_element(&non_interactive).get("states").is_none());
+    }
+
+    #[test]
+    fn compact_element_cleans_and_deduplicates_value() {
+        let mut cleaned = el(1, "label", "Ad", &["sensitive"]);
+        cleaned.value = Some("\u{fffc}  Merhaba \u{fffc} ".to_string());
+        assert_eq!(compact_element(&cleaned)["value"], "Merhaba");
+
+        let mut only_obj = el(2, "entry", "Ara", &["editable"]);
+        only_obj.value = Some(" \u{fffc} \u{fffc} ".to_string());
+        assert!(compact_element(&only_obj).get("value").is_none());
+
+        let mut same_readonly = el(3, "push button", "Kaydet", &["sensitive"]);
+        same_readonly.value = Some("\u{fffc}Kaydet ".to_string());
+        assert!(compact_element(&same_readonly).get("value").is_none());
+
+        let mut same_editable = el(4, "entry", "Kaydet", &["editable"]);
+        same_editable.value = Some("Kaydet".to_string());
+        assert_eq!(compact_element(&same_editable)["value"], "Kaydet");
+
+        let conf = el(5, "ocr-text", "Tamam", &[]);
+        assert!(compact_element(&conf).get("value").is_none());
+    }
+
+    #[test]
+    fn compact_element_emits_non_redundant_description() {
+        let mut ok = el(1, "push button", "Kaydet", &["sensitive"]);
+        ok.description = Some("  Değişiklikleri diske yazar  ".to_string());
+        assert_eq!(compact_element(&ok)["desc"], "Değişiklikleri diske yazar");
+
+        let mut long = el(2, "push button", "Aç", &["sensitive"]);
+        long.description = Some("a".repeat(90));
+        assert_eq!(compact_element(&long)["desc"], format!("{}…", "a".repeat(80)));
+
+        let mut same = el(3, "push button", "Kaydet", &["sensitive"]);
+        same.description = Some(" Kaydet ".to_string());
+        assert!(compact_element(&same).get("desc").is_none());
+
+        let mut contained = el(4, "push button", "Dosyayı Kaydet", &["sensitive"]);
+        contained.description = Some("Kaydet".to_string());
+        assert!(compact_element(&contained).get("desc").is_none());
+
+        let mut blank = el(5, "push button", "Kaydet", &["sensitive"]);
+        blank.description = Some("   ".to_string());
+        assert!(compact_element(&blank).get("desc").is_none());
+
+        let mut ocr = el(6, "ocr-text", "Tamam", &[]);
+        ocr.description = Some("Farklı açıklama".to_string());
+        assert!(compact_element(&ocr).get("desc").is_none());
     }
 
     #[test]

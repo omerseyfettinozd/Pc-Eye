@@ -4,6 +4,7 @@ pub mod diagnose;
 pub mod display;
 pub mod guard;
 pub mod input;
+pub mod input_lock;
 pub mod launch_policy;
 pub mod process_ctl;
 pub mod program;

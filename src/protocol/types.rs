@@ -13,6 +13,8 @@ pub struct MonitorInfo {
     pub scale: f64,
     pub active_workspace_id: i64,
     pub active_workspace_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub special_workspace_id: Option<i64>,
     pub focused: bool,
 }
 

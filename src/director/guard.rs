@@ -1,4 +1,4 @@
-use crate::eyes::compositor::{capture_desktop_state, resolve_window_ref};
+use crate::eyes::compositor::{capture_desktop_state, resolve_window_ref, shown_workspaces};
 use crate::protocol::types::{DesktopState, WindowInfo};
 use anyhow::{anyhow, Result};
 
@@ -121,11 +121,7 @@ pub fn enforce_point_guard(x: i64, y: i64, allow_protected: bool) -> Result<()> 
     if allow_protected && !scoped {
         return Ok(());
     }
-    let active_ws: Vec<i64> = desktop
-        .monitors
-        .iter()
-        .map(|m| m.active_workspace_id)
-        .collect();
+    let active_ws = shown_workspaces(&desktop.monitors);
     if scoped {
         // Yığın sırası bilinmiyor: noktadaki her görünür pencere kapsamda olmalı, en az biri de bulunmalı.
         let mut under = desktop.windows.iter().filter(|w| {

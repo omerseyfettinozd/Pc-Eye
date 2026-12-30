@@ -124,22 +124,36 @@ pub fn inspect_window_ui(
     let a11y_bus_enabled = ensure_atspi_enabled();
     let desktop = capture_desktop_state()?;
 
-    let win: WindowInfo = if let Some(addr) = target_window_addr {
-        let norm = resolve_window_ref(addr, &desktop.windows)?;
-        desktop
-            .windows
-            .into_iter()
-            .find(|w| w.address == norm)
+    let mut windows = desktop.windows;
+    let idx = if let Some(addr) = target_window_addr {
+        let norm = resolve_window_ref(addr, &windows)?;
+        windows
+            .iter()
+            .position(|w| w.address == norm)
             .ok_or_else(|| anyhow!("Pencere bulunamadı: {}", norm))?
     } else if let Some(active_addr) = desktop.active_window_address.as_deref() {
-        desktop
-            .windows
-            .into_iter()
-            .find(|w| w.address == active_addr)
+        windows
+            .iter()
+            .position(|w| w.address == active_addr)
             .ok_or_else(|| anyhow!("Aktif pencere bulunamadı"))?
     } else {
         return Err(anyhow!("Masaüstünde seçili veya aktif pencere yok"));
     };
+    let win: WindowInfo = windows.swap_remove(idx);
+    let peers: Vec<Peer> = windows
+        .iter()
+        .filter(|w| w.mapped && win.pid > 0 && w.pid == win.pid)
+        .map(|w| Peer {
+            title: w.title.clone(),
+            focused: w.focused,
+            size: (w.width, w.height),
+        })
+        .collect();
+    // Pencere kare almaya yeni başladıysa uygulamanın ilk karesini bekle.
+    let woken = crate::eyes::compositor::keep_hidden_window_fresh(&win, &desktop.monitors);
+    if woken {
+        std::thread::sleep(Duration::from_millis(150));
+    }
 
     let win_geom = [win.x, win.y, win.width, win.height];
 
@@ -152,15 +166,19 @@ pub fn inspect_window_ui(
     let mut elements = Vec::new();
     let mut used_ocr = false;
     let mut page_loading = false;
+    let mut truncated = false;
+    let mut ambiguous = false;
     if let Ok(conn) = atspi_bus::connection() {
         // Firefox içerik erişilebilirliğini ilk AT-SPI sorgusunda başlatır ve belge ağacı ~1 sn
         // sonra gelir; o arada yalnız araç çubuğu görünür. Belge yoksa (yalnız tarayıcıda) en fazla
         // ~2,5 sn yeniden oku: ajanın bir turu boşa gitmesin.
         let browser = is_browser_window(&win.class);
         let key = tree_cache_key(&win, query_filter, max_elements.max(10));
-        if let Some(cached) = cached_tree(&key, &win) {
+        // Yeni uyanan pencerenin önbellekteki ağacı uykudan kalmadır.
+        if let Some((cached, was_truncated)) = cached_tree(&key, &win).filter(|_| !woken) {
             elements = cached;
-        } else if let Some(filtered) = query_filter.and_then(|q| filter_cached_full_tree(&win, q, max_elements.max(10))) {
+            truncated = was_truncated;
+        } else if let Some(filtered) = query_filter.filter(|_| !woken).and_then(|q| filter_cached_full_tree(&win, q, max_elements.max(10))) {
             // Aynı pencerenin geçerli, kesilmemiş tam ağacı varsa (ör. önceki eylemden sonra
             // okunmuş) arama bellekte yapılır: her yeni ad için ağacı yeniden gezmek ~35 ms'ydi.
             elements = filtered;
@@ -171,21 +189,26 @@ pub fn inspect_window_ui(
                 let generations_before = a11y_events::generations_snapshot();
                 // Dönem, tarama sürerken değişirse eski ağacı yazmamak için önceden okunur.
                 let epoch_before = a11y_events::action_epoch();
-                let (found, saw_document, unplaced, services) =
-                    atspi_bus::block_on(collect_atspi_elements_for_window(
-                        &conn,
-                        &win,
-                        query_filter,
-                        max_elements.max(10),
-                    ));
+                let tree = atspi_bus::block_on(collect_atspi_elements_for_window(
+                    &conn,
+                    &win,
+                    &peers,
+                    query_filter,
+                    max_elements.max(10),
+                ));
+                if tree.ambiguous {
+                    ambiguous = true;
+                    break;
+                }
                 // Firefox erişilebilirliği yeni açınca sayfa elemanları konumlarından önce gelir; hepsi
                 // boyutsuz diye eleniyor, ajan yalnız araç çubuğunu görüyordu. Konumlar ~0,3 sn'de gelir;
                 // gerçekten boyutsuz elemanlarla dolu sayfa takılmasın diye bekleme sınırlıdır.
-                if browser && saw_document && unplaced && started_at.elapsed() < LAYOUT_WAIT {
+                if browser && tree.saw_document && tree.unplaced && started_at.elapsed() < LAYOUT_WAIT {
                     std::thread::sleep(Duration::from_millis(60));
                     continue;
                 }
-                elements = found;
+                elements = tree.elements;
+                truncated = tree.truncated;
                 // Belge varlığı filtreden bağımsız ölçülür: `--name "Ad Soyad"` gibi sorgular da beklemeli.
                 // Belge görüldü ama neredeyse boşsa (Firefox içerik erişilebilirliğini ilk sorguda
                 // başlatıyor; kullanıcının açık Firefox'unda ilk okuma 0 eleman döndü) biraz daha bekle.
@@ -196,20 +219,21 @@ pub fn inspect_window_ui(
                 // Ağacı seyrek ama var olan pencereler (tuval, açılır menü) beklemez.
                 let app_warming = !browser
                     && query_filter.is_none()
-                    && !services.is_empty()
+                    && !tree.services.is_empty()
                     && elements.is_empty()
                     && started_at.elapsed() < Duration::from_millis(1000);
-                let done = (!browser && !app_warming) || (browser && saw_document && !sparse) || Instant::now() >= deadline;
+                let done = (!browser && !app_warming) || (browser && tree.saw_document && !sparse) || Instant::now() >= deadline;
                 if done {
                     // Belge yoksa veya seyrekse sonuç geçicidir; önbelleğe alınmaz.
-                    if !browser || (saw_document && !sparse) {
+                    if !browser || (tree.saw_document && !sparse) {
                         store_tree(
                             key,
                             &win,
                             generations_before,
                             epoch_before,
-                            &services,
+                            &tree.services,
                             &elements,
+                            truncated,
                         );
                     } else {
                         page_loading = true;
@@ -235,7 +259,7 @@ pub fn inspect_window_ui(
     // Tarayıcıda hiç: içerik yüklenirken iskelet sayfanın birkaç elemanı eşiği tutturamıyor ve tüm
     // pencere OCR'lanıyordu (3 sn, gürültülü). Web içeriği erişilebilirlik ağacından gelir.
     let browser_window = is_browser_window(&win.class);
-    if !page_loading && !browser_window && needs_ocr_fallback(&elements, is_terminal_window(&win.class), query_filter.is_some()) {
+    if !ambiguous && !page_loading && !browser_window && needs_ocr_fallback(&elements, is_terminal_window(&win.class), query_filter.is_some()) {
         if let Ok(mut ocr_els) = crate::eyes::ocr::ocr_region_elements(
             win_geom,
             query_filter,
@@ -255,7 +279,7 @@ pub fn inspect_window_ui(
     }
 
     // Süzülmüş listede az eleman olağandır: 1-2 eşleşme "sayfa yükleniyor" diye geri çevriliyordu.
-    let sparse_page = browser_window && !page_loading && query_filter.is_none() && elements.iter().filter(|e| !e.name.is_empty()).count() < 3;
+    let sparse_page = !ambiguous && browser_window && !page_loading && query_filter.is_none() && elements.iter().filter(|e| !e.name.is_empty()).count() < 3;
     let perception_mode = if page_loading || sparse_page {
         "at-spi2-page-loading".to_string()
     } else if used_ocr && atspi_count > 0 {
@@ -271,8 +295,16 @@ pub fn inspect_window_ui(
     };
 
     let hint = match perception_mode.as_str() {
+        _ if ambiguous => Some(
+            "Bu uygulamanın aynı başlıklı birden çok penceresi var ve hangisinin okunacağı kanıtlanamadı; önce `window focus` ile pencereyi odakla, sonra yeniden bak."
+                .to_string(),
+        ),
         _ if page_loading || sparse_page => Some(
             "Sayfa hâlâ yükleniyor (belge erişilebilirlik ağacına gelmedi); kısa süre sonra tekrar bak ya da `wait ui_match` ile bekle."
+                .to_string(),
+        ),
+        _ if query_filter.is_some() && elements.is_empty() && truncated => Some(
+            "Eleman bulunamadı ama ağaç büyük olduğu için tamamı okunamadı; sayfayı kaydır ya da daha belirgin bir sözcükle ara."
                 .to_string(),
         ),
         "at-spi2" if elements.is_empty() => Some(
@@ -541,16 +573,130 @@ fn tops_for_title(tops: &[(String, String)], title: &str) -> Vec<String> {
     pick(&|n| !n.trim().is_empty() && (title.contains(n) || n.contains(title)))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Top {
+    path: String,
+    name: String,
+    active: bool,
+    size: Option<(i64, i64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Peer {
+    title: String,
+    focused: bool,
+    size: (i64, i64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FramePick {
+    One(String),
+    Many(Vec<String>),
+    All,
+    Ambiguous,
+}
+
+fn pick_frame(tops: &[Top], win_title: &str, win_focused: bool, win_size: (i64, i64), peers: &[Peer]) -> FramePick {
+    let pairs: Vec<(String, String)> = tops.iter().map(|t| (t.path.clone(), t.name.clone())).collect();
+    let matched: HashSet<String> = tops_for_title(&pairs, win_title).into_iter().collect();
+    let mut candidates: Vec<&Top> = tops.iter().filter(|t| matched.contains(&t.path)).collect();
+    if candidates.is_empty() {
+        return FramePick::All;
+    }
+    if candidates.len() == 1 {
+        return FramePick::One(candidates[0].path.clone());
+    }
+    // Rakip: başlığı aynı adaylardan birine düşen öteki pencere.
+    let rivals: Vec<&Peer> = peers
+        .iter()
+        .filter(|p| tops_for_title(&pairs, &p.title).iter().any(|t| matched.contains(t)))
+        .collect();
+    if win_focused {
+        let active: Vec<&Top> = candidates.iter().copied().filter(|t| t.active).collect();
+        if active.len() == 1 {
+            return FramePick::One(active[0].path.clone());
+        }
+    } else if rivals.iter().any(|p| p.focused) {
+        candidates.retain(|t| !t.active);
+        if candidates.len() == 1 {
+            return FramePick::One(candidates[0].path.clone());
+        }
+    }
+    let near = |a: (i64, i64), b: (i64, i64)| (a.0 - b.0).abs() <= 2 && (a.1 - b.1).abs() <= 2;
+    let peer_same_size = rivals.iter().any(|p| near(p.size, win_size));
+    if !peer_same_size {
+        let sized: Vec<&Top> = candidates
+            .iter()
+            .copied()
+            .filter(|t| t.size.map_or(false, |s| near(s, win_size)))
+            .collect();
+        if sized.len() == 1 {
+            return FramePick::One(sized[0].path.clone());
+        }
+    }
+    if rivals.is_empty() && !candidates.is_empty() {
+        return FramePick::Many(candidates.iter().map(|t| t.path.clone()).collect());
+    }
+    FramePick::Ambiguous
+}
+
+/// Birden çok başlık adayı varken gereksiz D-Bus turu olmadan `active` ve boyutu okuyup seçer.
+async fn pick_tops(
+    conn: &zbus::Connection,
+    service: &str,
+    own_tops: &[(String, String)],
+    matched: &[String],
+    win: &WindowInfo,
+    peers: &[Peer],
+) -> FramePick {
+    let matched_set: HashSet<&str> = matched.iter().map(|s| s.as_str()).collect();
+    let extras = join_all(own_tops.iter().map(|(p, _)| {
+        let wanted = matched_set.contains(p.as_str());
+        async move {
+            if wanted {
+                let (st, ext) = futures_util::join!(
+                    atspi_bus::states(conn, service, p),
+                    atspi_bus::extents(conn, service, p, atspi_bus::COORD_WINDOW),
+                );
+                (st.iter().any(|s| s == "active"), ext.map(|[_, _, w, h]| (w, h)))
+            } else {
+                (false, None)
+            }
+        }
+    }))
+    .await;
+    let tops: Vec<Top> = own_tops
+        .iter()
+        .zip(extras)
+        .map(|((path, name), (active, size))| Top {
+            path: path.clone(),
+            name: name.clone(),
+            active,
+            size,
+        })
+        .collect();
+    pick_frame(&tops, &win.title, win.focused, (win.width, win.height), peers)
+}
+
 /// Yeni açılan sayfada eleman konumlarının gelmesi için en uzun bekleme.
 const LAYOUT_WAIT: Duration = Duration::from_millis(1000);
 
-/// Dönüş: elemanlar, belge içeriği görüldü mü, belge elemanlarının çoğu henüz konumsuz mu, servisler.
+struct TreeRead {
+    elements: Vec<UiElement>,
+    saw_document: bool,
+    unplaced: bool,
+    services: Vec<String>,
+    truncated: bool,
+    ambiguous: bool,
+}
+
 async fn collect_atspi_elements_for_window(
     conn: &zbus::Connection,
     win: &WindowInfo,
+    peers: &[Peer],
     query_filter: Option<&str>,
     max_elements: usize,
-) -> (Vec<UiElement>, bool, bool, Vec<String>) {
+) -> TreeRead {
     let root_children = atspi_bus::children(
         conn,
         "org.a11y.atspi.Registry",
@@ -558,7 +704,14 @@ async fn collect_atspi_elements_for_window(
     )
     .await;
     if root_children.is_empty() {
-        return (Vec::new(), false, false, Vec::new());
+        return TreeRead {
+            elements: Vec::new(),
+            saw_document: false,
+            unplaced: false,
+            services: Vec::new(),
+            truncated: false,
+            ambiguous: false,
+        };
     }
 
     let cluster_pids = cluster_pids_cached(win.pid);
@@ -601,6 +754,8 @@ async fn collect_atspi_elements_for_window(
     let mut inspected = 0usize;
     let mut candidates: Vec<(String, NodeInfo)> = Vec::new();
     let mut document_ready = false;
+    let mut truncated = false;
+    let mut ambiguous = false;
 
     for (service, root_path) in matching_services {
         let mut visited = HashSet::new();
@@ -615,9 +770,24 @@ async fn collect_atspi_elements_for_window(
             .filter(|((srv, _), _)| *srv == service)
             .map(|((_, p), name)| (p.clone(), name.unwrap_or_default()))
             .collect();
-        let same_title = tops_for_title(&own_tops, &win.title);
-        let mut frontier: Vec<(String, bool)> = if top_level.len() > 1 && !same_title.is_empty() {
-            same_title.into_iter().map(|p| (p, false)).collect()
+        let mut frontier: Vec<(String, bool)> = if top_level.len() > 1 {
+            let matched = tops_for_title(&own_tops, &win.title);
+            let pick = if matched.is_empty() {
+                FramePick::All
+            } else if matched.len() == 1 {
+                FramePick::One(matched[0].clone())
+            } else {
+                pick_tops(conn, &service, &own_tops, &matched, win, peers).await
+            };
+            match pick {
+                FramePick::One(p) => vec![(p, false)],
+                FramePick::Many(ps) => ps.into_iter().map(|p| (p, false)).collect(),
+                FramePick::All => vec![(root_path, false)],
+                FramePick::Ambiguous => {
+                    ambiguous = true;
+                    continue;
+                }
+            }
         } else {
             vec![(root_path, false)]
         };
@@ -628,7 +798,11 @@ async fn collect_atspi_elements_for_window(
         // Seviye seviye: bir seviyedeki tüm düğümler aynı anda okunur.
         let mut depth = 0usize;
         while !frontier.is_empty() && inspected < NODE_BUDGET && started.elapsed() < TIME_BUDGET {
-            frontier.truncate(NODE_BUDGET - inspected);
+            let keep = NODE_BUDGET - inspected;
+            if frontier.len() > keep {
+                truncated = true;
+                frontier.truncate(keep);
+            }
             inspected += frontier.len();
             let level = join_all(
                 frontier
@@ -649,8 +823,11 @@ async fn collect_atspi_elements_for_window(
                     // elemanlara sıra gelmiyor, okuma OCR'a düşüyordu.
                     if !node.in_document
                         || matches!(node.role.as_str(), "menu" | "menu item" | "option")
-                        || offscreen_seen >= MAX_OFFSCREEN_NODES
                     {
+                        continue;
+                    }
+                    if offscreen_seen >= MAX_OFFSCREEN_NODES {
+                        truncated = true;
                         continue;
                     }
                     offscreen_seen += 1;
@@ -715,6 +892,9 @@ async fn collect_atspi_elements_for_window(
             }
             depth += 1;
         }
+        if !frontier.is_empty() {
+            truncated = true;
+        }
     }
 
     // Sayfa/belge içeriği önce: tarayıcıda araç çubuğu düğmeleri sayfanın önüne geçip çıktı
@@ -723,7 +903,11 @@ async fn collect_atspi_elements_for_window(
     // bırakmasın (sınır sorgusuz okumada küçüktür).
     candidates.sort_by_key(|(_, n)| (!n.in_document, n.states.iter().any(|s| s == "offscreen")));
     // Boyutsuz düğümler sonradan elenir; sınırı tutturmak için biraz fazlasının konumu istenir.
-    candidates.truncate(max_elements.saturating_mul(2) + 20);
+    let cand_limit = max_elements.saturating_mul(2) + 20;
+    if candidates.len() > cand_limit {
+        truncated = true;
+        candidates.truncate(cand_limit);
+    }
 
     let details = join_all(candidates.iter().map(|(service, node)| async move {
         // Wayland'de istemci ekrandaki yerini bilmez: GTK4 `SCREEN` için her elemanı (0,0)
@@ -789,7 +973,8 @@ async fn collect_atspi_elements_for_window(
 
     let mut elements = Vec::new();
     let (mut placed, mut unplaced) = (0usize, 0usize);
-    for ((service, node), (extents, description, value)) in candidates.into_iter().zip(details) {
+    let mut iter = candidates.into_iter().zip(details).peekable();
+    while let Some(((service, node), (extents, description, value))) = iter.next() {
         let container = if matches!(
             node.role.as_str(),
             "list item" | "tree item" | "table cell" | "cell" | "grid cell" | "row" | "table row"
@@ -837,10 +1022,77 @@ async fn collect_atspi_elements_for_window(
             container,
         });
         if elements.len() >= max_elements {
+            if iter.peek().is_some() {
+                truncated = true;
+            }
             break;
         }
     }
-    (elements, document_ready, unplaced > placed, services)
+    TreeRead {
+        elements,
+        saw_document: document_ready,
+        unplaced: unplaced > placed,
+        services,
+        truncated,
+        ambiguous,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveElement {
+    pub name: String,
+    pub role: String,
+    pub extents: Option<[i64; 4]>,
+}
+
+/// Elemanın güncel adı, rolü ve pencere göreli konumunu tek gidiş-dönüşte okur.
+pub fn atspi_element_now(service: &str, path: &str) -> Option<LiveElement> {
+    let conn = atspi_bus::connection().ok()?;
+    let (name, role, extents) = atspi_bus::block_on(async {
+        futures_util::join!(
+            atspi_bus::name(&conn, service, path),
+            atspi_bus::role_name(&conn, service, path),
+            atspi_bus::extents(&conn, service, path, atspi_bus::COORD_WINDOW),
+        )
+    });
+    Some(LiveElement {
+        name: name.unwrap_or_default(),
+        role: role?,
+        extents,
+    })
+}
+
+fn click_action_index(names: &[String]) -> Option<i32> {
+    const PRIORITY: &[&str] = &[
+        "click", "press", "activate", "jump", "toggle", "check", "uncheck", "select", "open",
+    ];
+    let lower: Vec<String> = names.iter().map(|n| n.trim().to_ascii_lowercase()).collect();
+    for want in PRIORITY {
+        if let Some(i) = lower.iter().position(|n| n == want) {
+            return Some(i as i32);
+        }
+    }
+    if lower.is_empty() {
+        return Some(0);
+    }
+    if lower.len() == 1
+        && !matches!(
+            lower[0].as_str(),
+            "setfocus" | "showmenu" | "show menu" | "expand or contract"
+        )
+    {
+        return Some(0);
+    }
+    None
+}
+
+/// Elemanın tıklama benzeri eylemini adından seçip tetikler.
+pub fn atspi_click(service: &str, path: &str) -> Result<bool> {
+    let conn = atspi_bus::connection()?;
+    let names = atspi_bus::block_on(atspi_bus::action_names(&conn, service, path));
+    let idx = click_action_index(&names)
+        .ok_or_else(|| anyhow!("Tıklanabilir AT-SPI eylemi yok: {:?} ({} {})", names, service, path))?;
+    atspi_invoke_do_action(service, path, idx)
 }
 
 /// Fareyi hareket ettirmeden doğrudan D-Bus `org.a11y.atspi.Action.DoAction(0)` ile kontrolü tetikler.
@@ -862,6 +1114,7 @@ struct CachedTree {
     geometry: [i64; 4],
     generations: Vec<(String, u64)>,
     elements: Vec<UiElement>,
+    truncated: bool,
 }
 
 static TREE_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, CachedTree>>> =
@@ -871,7 +1124,7 @@ fn tree_cache_key(win: &WindowInfo, query: Option<&str>, max: usize) -> String {
     format!("{}|{}|{}", win.address, query.unwrap_or(""), max)
 }
 
-fn cached_tree(key: &str, win: &WindowInfo) -> Option<Vec<UiElement>> {
+fn cached_tree(key: &str, win: &WindowInfo) -> Option<(Vec<UiElement>, bool)> {
     if a11y_events::cache_bypassed() {
         return None;
     }
@@ -884,7 +1137,13 @@ fn cached_tree(key: &str, win: &WindowInfo) -> Option<Vec<UiElement>> {
             .generations
             .iter()
             .all(|(svc, g)| a11y_events::generation(svc) == Some(*g));
-    fresh.then(|| entry.elements.clone())
+    fresh.then(|| (entry.elements.clone(), entry.truncated))
+}
+
+fn is_untruncated_full_entry(key: &str, prefix: &str, len: usize, truncated: bool) -> bool {
+    key.strip_prefix(prefix)
+        .and_then(|s| s.parse::<usize>().ok())
+        .map_or(false, |limit| !truncated && len < limit)
 }
 
 /// Geçerli tam ağaç (sorgusuz, sınıra takılmamış) varsa sorgu bellekte uygulanır. Eşleşme kuralı
@@ -894,19 +1153,17 @@ fn filter_cached_full_tree(win: &WindowInfo, query: &str, max: usize) -> Option<
         return None;
     }
     let prefix = format!("{}||", win.address);
-    let keys: Vec<(String, usize)> = {
+    let keys: Vec<String> = {
         let cache = TREE_CACHE.get()?.lock().ok()?;
         cache
             .iter()
-            .filter_map(|(k, v)| {
-                let limit: usize = k.strip_prefix(&prefix)?.parse().ok()?;
-                (v.elements.len() < limit).then(|| (k.clone(), limit))
-            })
+            .filter(|(k, v)| is_untruncated_full_entry(k, &prefix, v.elements.len(), v.truncated))
+            .map(|(k, _)| k.clone())
             .collect()
     };
     let q = crate::eyes::fold(query);
-    for (key, _) in keys {
-        if let Some(all) = cached_tree(&key, win) {
+    for key in keys {
+        if let Some((all, false)) = cached_tree(&key, win) {
             let hits: Vec<UiElement> = all
                 .into_iter()
                 .filter(|e| crate::eyes::fold(&e.name).contains(q.as_str()) || e.role.to_lowercase().contains(q.as_str()))
@@ -925,6 +1182,7 @@ fn store_tree(
     epoch_before: String,
     services: &[String],
     elements: &[UiElement],
+    truncated: bool,
 ) {
     // Tarama sırasında dönem değiştiyse eylem öncesi ağacı yeni dönemle yazma.
     if epoch_before != a11y_events::action_epoch() {
@@ -952,6 +1210,7 @@ fn store_tree(
                 geometry: [win.x, win.y, win.width, win.height],
                 generations,
                 elements: elements.to_vec(),
+                truncated,
             },
         );
     }
@@ -1057,6 +1316,16 @@ fn found_named(elements: &[UiElement]) -> usize {
 pub fn window_page_url(address: &str) -> Option<String> {
     let desktop = crate::eyes::compositor::capture_desktop_state().ok()?;
     let win = desktop.windows.iter().find(|w| w.address == address)?;
+    let peers: Vec<Peer> = desktop
+        .windows
+        .iter()
+        .filter(|w| w.address != win.address && w.mapped && win.pid > 0 && w.pid == win.pid)
+        .map(|w| Peer {
+            title: w.title.clone(),
+            focused: w.focused,
+            size: (w.width, w.height),
+        })
+        .collect();
     let conn = atspi_bus::connection().ok()?;
     let pids = cluster_pids_cached(win.pid);
     atspi_bus::block_on(async {
@@ -1072,7 +1341,22 @@ pub fn window_page_url(address: &str) -> Option<String> {
             // Adsız üst düğümler bildirim baloncuğudur (Chrome'un tam ekran uyarısı), pencere değil.
             tops.retain(|(_, n)| !n.trim().is_empty());
             // Başka pencerenin sitesi bu pencereninmiş gibi dönmesin: tek pencere yoksa başlık tutmalı.
-            let mut level = if tops.len() == 1 { vec![tops[0].0.clone()] } else { tops_for_title(&tops, &win.title) };
+            let mut level = if tops.len() == 1 {
+                vec![tops[0].0.clone()]
+            } else {
+                let matched = tops_for_title(&tops, &win.title);
+                if matched.is_empty() {
+                    continue;
+                } else if matched.len() == 1 {
+                    matched
+                } else {
+                    match pick_tops(&conn, &service, &tops, &matched, win, &peers).await {
+                        FramePick::One(p) => vec![p],
+                        FramePick::Many(ps) => ps,
+                        FramePick::All | FramePick::Ambiguous => continue,
+                    }
+                }
+            };
             let mut budget = 600usize;
             while !level.is_empty() && budget > 0 {
                 level.truncate(budget);
@@ -1464,5 +1748,109 @@ mod tests {
         assert_eq!(tops_for_title(&tops, "Ayarlar"), vec!["/2"]);
         assert!(tops_for_title(&tops, "Başka").is_empty());
         assert!(tops_for_title(&tops, "").len() <= 1);
+    }
+
+    fn top(path: &str, name: &str, active: bool, size: Option<(i64, i64)>) -> Top {
+        Top {
+            path: path.to_string(),
+            name: name.to_string(),
+            active,
+            size,
+        }
+    }
+
+    fn peer(title: &str, focused: bool, size: (i64, i64)) -> Peer {
+        Peer {
+            title: title.to_string(),
+            focused,
+            size,
+        }
+    }
+
+    #[test]
+    fn pick_frame_all_branches() {
+        // Aday yok -> All
+        let tops = vec![top("/1", "A", false, None), top("/2", "B", false, None)];
+        assert_eq!(pick_frame(&tops, "C", false, (800, 600), &[]), FramePick::All);
+
+        // Tek aday -> One
+        assert_eq!(pick_frame(&tops, "A", false, (800, 600), &[]), FramePick::One("/1".to_string()));
+
+        // (a) Odaklı pencere ve tek active aday -> One
+        let dup = vec![
+            top("/1", "Doc", false, Some((800, 600))),
+            top("/2", "Doc", true, Some((800, 600))),
+        ];
+        let same_peer = [peer("Doc", false, (800, 600))];
+        assert_eq!(pick_frame(&dup, "Doc", true, (800, 600), &same_peer), FramePick::One("/2".to_string()));
+
+        // (b) Odaksız pencere + odaklı peer -> active olan elenir, tek kalırsa One
+        let focused_peer = [peer("Doc", true, (800, 600))];
+        assert_eq!(pick_frame(&dup, "Doc", false, (800, 600), &focused_peer), FramePick::One("/1".to_string()));
+
+        // (c) Boyut ±2 eşleşmesi ve aynı başlıklı peer'ın boyutu farklı -> One
+        let sized = vec![
+            top("/1", "Doc", false, Some((801, 599))),
+            top("/2", "Doc", false, Some((1000, 700))),
+        ];
+        let diff_size_peer = [peer("Doc", false, (1000, 700))];
+        assert_eq!(pick_frame(&sized, "Doc", false, (800, 600), &diff_size_peer), FramePick::One("/1".to_string()));
+
+        // (c) Aynı başlıklı peer da ±2 aynı boyuttaysa elenemez -> Ambiguous
+        let same_size_peer = [peer("Doc", false, (802, 598))];
+        assert_eq!(pick_frame(&sized, "Doc", false, (800, 600), &same_size_peer), FramePick::Ambiguous);
+
+        // (d) Aynı başlıklı peer yoksa birden çok aday -> Many
+        let inactive = vec![
+            top("/1", "Doc", false, Some((800, 600))),
+            top("/2", "Doc", false, Some((800, 600))),
+        ];
+        assert_eq!(
+            pick_frame(&inactive, "Doc", false, (800, 600), &[peer("Other", false, (800, 600))]),
+            FramePick::Many(vec!["/1".to_string(), "/2".to_string()])
+        );
+
+        // Çerçeveler kısa ad taşıyor, pencere başlıkları farklı: öteki pencere yine rakiptir.
+        let short = vec![
+            top("/1", "Firefox", false, Some((800, 600))),
+            top("/2", "Firefox", false, Some((800, 600))),
+        ];
+        assert_eq!(
+            pick_frame(&short, "A — Firefox", false, (800, 600), &[peer("B — Firefox", false, (800, 600))]),
+            FramePick::Ambiguous
+        );
+        // Odaklı pencere yarışmıyorsa active olan aday elenmez.
+        assert_eq!(
+            pick_frame(&dup, "Doc", false, (800, 600), &[peer("Doc", false, (800, 600)), peer("Ayarlar", true, (300, 200))]),
+            FramePick::Ambiguous
+        );
+
+        // (e) Aynı başlıklı peer var, active ve boyut ayırmıyorsa -> Ambiguous
+        assert_eq!(pick_frame(&inactive, "Doc", false, (800, 600), &same_peer), FramePick::Ambiguous);
+    }
+
+    #[test]
+    fn click_action_index_rules() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(click_action_index(&s(&["showmenu", "open", "Click"])), Some(2));
+        assert_eq!(click_action_index(&s(&["Open", "Press"])), Some(1));
+        assert_eq!(click_action_index(&s(&["uncheck", "toggle", "check"])), Some(1));
+        assert_eq!(click_action_index(&s(&["select", "uncheck"])), Some(1));
+        assert_eq!(click_action_index(&s(&["open", "jump", "activate"])), Some(2));
+        assert_eq!(click_action_index(&s(&[])), Some(0));
+        assert_eq!(click_action_index(&s(&["custom"])), Some(0));
+        assert_eq!(click_action_index(&s(&["SetFocus"])), None);
+        assert_eq!(click_action_index(&s(&["showmenu"])), None);
+        assert_eq!(click_action_index(&s(&["Show Menu"])), None);
+        assert_eq!(click_action_index(&s(&["Expand or Contract"])), None);
+        assert_eq!(click_action_index(&s(&["foo", "bar"])), None);
+    }
+
+    #[test]
+    fn truncated_cache_entry_is_not_filtered() {
+        assert!(is_untruncated_full_entry("0x1||50", "0x1||", 10, false));
+        assert!(!is_untruncated_full_entry("0x1||50", "0x1||", 10, true));
+        assert!(!is_untruncated_full_entry("0x1||50", "0x1||", 50, false));
+        assert!(!is_untruncated_full_entry("0x1|ara|50", "0x1||", 10, false));
     }
 }
